@@ -13,7 +13,7 @@
   var lab = { open: false, key: false }
   var acctForm = null, searchForm = { first: '', last: '', acct: '', state: '', policy: '', claim: '', cstatus: '' }, searchRes = null
   var cancelForm = null, cancelPreview = null
-  var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null, chgForm = null, noteForm = null
+  var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null, chgForm = null, noteForm = null, bpayPrefill = null, ws = { open: false }
 
   var PRODUCERS = ['Northwind Insurance Agency (NW-001)', 'Lakeside Brokers (LB-114)', 'Direct Sales (DS-000)']
   var PRIORS = ['None', 'Safe Harbor Mutual', 'Continental Auto', 'Redwood Casualty', 'Other']
@@ -107,6 +107,31 @@
   function btn(act, label, extra, id) { return '<button type="button" class="gw-btn ' + (extra || '') + '" data-act="' + act + '"' + (id ? ' id="' + id + '"' : '') + '>' + label + '</button>' }
   function statusPill(s) { var c = /Force|Bound|Issued|Approved|Paid|Current/.test(s) ? 'ok' : /Cancel|Withdrawn|Reject|Void|Past Due|Reversed|Lapse/.test(s) ? 'bad' : 'warn'; return '<span class="pill ' + c + '">' + esc(s) + '</span>' }
 
+  // ---------------- list views: sorting, paging, row selection, toolbar ----------------
+  var lv = {}
+  function lvTable(id, cols, items, o) {
+    o = o || {}
+    var st = lv[id] || (lv[id] = { sort: null, page: 0, sel: {}, keys: [] })
+    var list = items.slice()
+    if (st.sort) { var sc = cols[st.sort.c]; list.sort(function (a, b) { var x = sc.val(a), y = sc.val(b); return (x < y ? -1 : x > y ? 1 : 0) * st.sort.d }) }
+    var size = o.pageSize || 0, pages = size ? Math.max(1, Math.ceil(list.length / size)) : 1
+    if (st.page >= pages) st.page = pages - 1
+    var view = size ? list.slice(st.page * size, (st.page + 1) * size) : list
+    st.keys = o.select ? view.filter(function (it) { return !o.canSelect || o.canSelect(it) }).map(function (it, i) { return String(o.key(it)) }) : []
+    var head = '<tr>' + (o.select ? '<th style="width:26px"><input type="checkbox" id="' + id + '-selectAll" data-act="lv-all" data-lv="' + id + '"></th>' : '') + cols.map(function (c, i) {
+      var arrow = st.sort && st.sort.c === i ? (st.sort.d > 0 ? ' &#9650;' : ' &#9660;') : ''
+      return '<th class="' + (c.num ? 'num ' : '') + (c.val ? 'sortable' : '') + '"' + (c.val ? ' id="' + id + '-header-' + i + '" data-act="lv-sort" data-lv="' + id + '" data-col="' + i + '"' : '') + '>' + c.label + arrow + '</th>'
+    }).join('') + '</tr>'
+    var rows = view.map(function (it, i) {
+      var key = o.select ? String(o.key(it)) : i, on = !!st.sel[key], can = !o.canSelect || o.canSelect(it)
+      return '<tr' + (o.rowId ? ' id="' + o.rowId(it, i) + '"' : '') + (on ? ' class="sel"' : '') + '>' + (o.select ? '<td><input type="checkbox" id="' + id + '-' + i + '-select" data-act="lv-check" data-lv="' + id + '" data-key="' + esc(key) + '"' + (on ? ' checked' : '') + (can ? '' : ' disabled') + '></td>' : '') +
+        cols.map(function (c) { return '<td' + (c.num ? ' class="num"' : '') + '>' + c.html(it, i) + '</td>' }).join('') + '</tr>'
+    }).join('')
+    var pager = pages > 1 ? '<div class="lv-pager" id="' + id + '-pager"><a class="gw-btn sm' + (st.page === 0 ? ' disabled' : '') + '" data-act="lv-page" data-lv="' + id + '" data-d="-1" id="' + id + '-prev">&lsaquo; Previous</a> <span id="' + id + '-pageinfo">Page ' + (st.page + 1) + ' of ' + pages + '</span> (' + list.length + ' items) <a class="gw-btn sm' + (st.page >= pages - 1 ? ' disabled' : '') + '" data-act="lv-page" data-lv="' + id + '" data-d="1" id="' + id + '-next">Next &rsaquo;</a></div>' : ''
+    return (o.toolbar ? '<div class="lv-tb">' + o.toolbar + '</div>' : '') + '<table class="gw-lv" id="' + id + '"><thead>' + head + '</thead><tbody>' + rows + '</tbody></table>' + pager
+  }
+  function lvSelected(id) { var st = lv[id]; return st ? Object.keys(st.sel).filter(function (k) { return st.sel[k] }) : [] }
+
   // ---------------- Test Lab (not part of the application under test) ----------------
   function labHtml() {
     var cfg = IC.enabled(), n = cfg.ids.length
@@ -148,22 +173,27 @@
           return '<tr><td><a data-nav="#/submission/' + s.id + '/6">SUB-' + s.id + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + n + '</td><td>' + statusPill(s.status) + '</td></tr>'
         }).join('') + '</tbody></table>' : '<div class="empty">No approvals waiting.</div>', true)
     }
-    inner += panel('My Open Submissions (' + subs.length + ')', subs.length ? '<table class="gw-lv" id="DesktopSubmissions"><thead><tr><th>Submission</th><th>Account</th><th>Product</th><th>Status</th><th>Step</th></tr></thead><tbody>' +
-      subs.map(function (s) {
-        var a = find(db.accounts, s.acct)
-        return '<tr><td><a data-nav="#/submission/' + s.id + '/' + s.maxStep + '">SUB-' + s.id + '</a></td><td><a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a></td><td>' + esc(s.data.product) + '</td><td>' + statusPill(s.status) + '</td><td>' + IC.STEPS[Math.min(s.maxStep, 8)] + '</td></tr>'
-      }).join('') + '</tbody></table>' : '<div class="empty">You have no open submissions. Use Account &gt; New Account to start.</div>', true)
+    inner += panel('My Open Submissions (' + subs.length + ')', subs.length ? lvTable('DesktopSubmissions', [
+      { label: 'Submission', val: function (s) { return s.id }, html: function (s) { return '<a data-nav="#/submission/' + s.id + '/' + s.maxStep + '">SUB-' + s.id + '</a>' } },
+      { label: 'Account', val: function (s) { return IC.acctName(find(db.accounts, s.acct)) }, html: function (s) { var a = find(db.accounts, s.acct); return '<a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a>' } },
+      { label: 'Product', val: function (s) { return s.data.product + (s.kind || '') }, html: function (s) { return esc(s.data.product) + (s.kind ? ' <span class="muted">(' + s.kind + ')</span>' : '') } },
+      { label: 'Status', val: function (s) { return s.status }, html: function (s) { return statusPill(s.status) } },
+      { label: 'Step', val: function (s) { return s.maxStep }, html: function (s) { return IC.STEPS[Math.min(s.maxStep, 8)] } }],
+      subs, { select: true, key: function (s) { return s.id }, pageSize: 8, toolbar: btn('sub-withdraw-sel', 'Withdraw Selected', 'sm', 'DesktopSubmissions-Withdraw') }) : '<div class="empty">You have no open submissions. Use Account &gt; New Account to start.</div>', true)
     inner += claimsDesktop() + billingDesktop()
-    inner += panel('Recent Policies', policyTable(db.policies.slice().reverse().slice(0, 6)), true)
+    inner += panel('Recent Policies', policyTable(db.policies.slice().reverse().slice(0, 6), 'DesktopPoliciesLV'), true)
     return page('desktop', 'Desktop', 'Welcome, ' + esc(user.name), sideLinks('Desktop', [['My Desktop', '#/desktop'], ['New Account', '#/account/new'], ['Search', '#/search']], '#/desktop'), '', activitiesPanel() + inner)
   }
 
-  function policyTable(list) {
+  function policyTable(list, id) {
     if (!list.length) return '<div class="empty">No policies.</div>'
-    return '<table class="gw-lv"><thead><tr><th>Policy #</th><th>Account</th><th>Effective</th><th>Expiration</th><th>Status</th><th class="num">Total premium</th></tr></thead><tbody>' + list.map(function (p) {
-      var a = find(db.accounts, p.acct)
-      return '<tr><td><a data-nav="#/policy/' + p.id + '">' + p.number + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + IC.fmtDate(p.eff) + '</td><td>' + IC.fmtDate(p.exp) + '</td><td>' + statusPill(p.status) + '</td><td class="num">' + IC.money(p.premium) + '</td></tr>'
-    }).join('') + '</tbody></table>'
+    return lvTable(id || 'PoliciesLV', [
+      { label: 'Policy #', val: function (p) { return p.number }, html: function (p) { return '<a data-nav="#/policy/' + p.id + '">' + p.number + '</a>' } },
+      { label: 'Account', val: function (p) { return IC.acctName(find(db.accounts, p.acct)) }, html: function (p) { return esc(IC.acctName(find(db.accounts, p.acct))) } },
+      { label: 'Effective', val: function (p) { return p.eff }, html: function (p) { return IC.fmtDate(p.eff) } },
+      { label: 'Expiration', val: function (p) { return p.exp }, html: function (p) { return IC.fmtDate(p.exp) } },
+      { label: 'Status', val: function (p) { return p.status }, html: function (p) { return statusPill(p.status) } },
+      { label: 'Total premium', num: true, val: function (p) { return p.premium }, html: function (p) { return IC.money(p.premium) } }], list, { pageSize: 8 })
   }
 
   // ---------------- search ----------------
@@ -177,10 +207,15 @@
     if (searchRes) {
       if (searchRes.claims) inner += panel('Claim Results (' + searchRes.claims.length + ')', claimTable(searchRes.claims), true)
       if (searchRes.accounts) {
-        inner += panel('Account Results (' + searchRes.accounts.length + ')', searchRes.accounts.length ? '<table class="gw-lv" id="AccountResultsLV"><thead><tr><th>Account #</th><th>Name</th><th>Type</th><th>City</th><th>State</th></tr></thead><tbody>' +
-          searchRes.accounts.map(function (a, i) { return '<tr><td><a id="AccountResultsLV-' + i + '-AccountNumber" data-nav="#/account/' + a.id + '">' + a.id + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + a.type + '</td><td>' + esc(a.city) + '</td><td>' + a.state + '</td></tr>' }).join('') + '</tbody></table>' : '<div class="empty">No accounts matched your search criteria.</div>', true)
+        inner += panel('Account Results (' + searchRes.accounts.length + ')', searchRes.accounts.length ? lvTable('AccountResultsLV', [
+          { label: 'Account #', val: function (a) { return a.id }, html: function (a, i) { return '<a id="AccountResultsLV-' + i + '-AccountNumber" data-nav="#/account/' + a.id + '">' + a.id + '</a>' } },
+          { label: 'Name', val: function (a) { return IC.acctName(a) }, html: function (a) { return esc(IC.acctName(a)) } },
+          { label: 'Type', val: function (a) { return a.type }, html: function (a) { return a.type } },
+          { label: 'City', val: function (a) { return a.city }, html: function (a) { return esc(a.city) } },
+          { label: 'State', val: function (a) { return a.state }, html: function (a) { return a.state } }],
+          searchRes.accounts, { select: true, key: function (a) { return a.id }, pageSize: 8, toolbar: btn('acct-sub-sel', 'New Submission', 'sm', 'AccountResultsLV-NewSubmission') }) : '<div class="empty">No accounts matched your search criteria.</div>', true)
       }
-      if (searchRes.policies) inner += panel('Policy Results (' + searchRes.policies.length + ')', policyTable(searchRes.policies), true)
+      if (searchRes.policies) inner += panel('Policy Results (' + searchRes.policies.length + ')', policyTable(searchRes.policies, 'PolicyResultsLV'), true)
     }
     return page('search', 'Search', '', sideLinks('Search', [['Accounts and Policies', '#/search'], ['New Account', '#/account/new']], '#/search'), '', inner)
   }
@@ -252,7 +287,7 @@
       var open = s.status === 'Draft' || s.status === 'Quoted'
       return '<tr><td>' + (open ? '<a data-nav="#/submission/' + s.id + '/' + s.maxStep + '">SUB-' + s.id + '</a>' : 'SUB-' + s.id) + '</td><td>' + esc(s.data.product) + '</td><td>' + statusPill(s.status) + '</td><td class="num">' + (s.quote ? IC.money(s.quote.total) : '-') + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No submissions.</div>', true)
-    inner += panel('Policies (' + pols.length + ')', policyTable(pols), true)
+    inner += panel('Policies (' + pols.length + ')', policyTable(pols, 'AccountPoliciesLV'), true)
     inner += notesPanel(a, 'account:' + a.id)
     return page('account', 'Account ' + a.id + ': ' + esc(IC.acctName(a)), esc(a.city) + ', ' + a.state, sideLinks('Account File', [['Summary', '#/account/' + a.id], ['Search Accounts', '#/search']], '#/account/' + a.id), tb, inner)
   }
@@ -289,9 +324,27 @@
         (sub.kind === 'Change' ? '' : '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a>') + '<a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">' + (sub.kind === 'Change' ? 'Issue Change' : sub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy') + '</a></div></span>' + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
     }
     var meta = (sub.kind ? sub.kind + ' ' : '') + 'SUB-' + sub.id + ' &nbsp;|&nbsp; ' + esc(IC.acctName(curAcct)) + ' &nbsp;|&nbsp; ' + statusPill(sub.status)
-    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.STEPS[curStep], meta, sideSteps(sub), tb, wizardStep(sub))
+    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.STEPS[curStep], meta, sideSteps(sub), tb, wizardStep(sub)) + worksheetHtml(sub)
   }
 
+  function worksheetHtml(sub) {
+    var issues = IC.uwIssues(sub), q = sub.quote
+    var blockQ = issues.filter(function (i) { return i.sev === 'Block Quote' }).length, blockB = issues.filter(function (i) { return i.sev === 'Block Bind' && !i.approved }).length
+    var summary = (q ? 'Total ' + (q.change ? 'change ' + IC.money(q.change.total) : 'cost ' + IC.money(q.total)) : 'Not quoted') + ' &nbsp;|&nbsp; Issues: ' + issues.length + (blockQ ? ' (' + blockQ + ' block quote)' : '') + (blockB ? ' (' + blockB + ' block bind)' : '')
+    var body = ''
+    if (ws.open) {
+      body = '<div class="ws-body" id="SubmissionWizard-Worksheet-body">' +
+        (q ? '<table class="gw-lv"><tbody><tr><td>Premium</td><td class="num">' + IC.money(q.premium) + '</td><td>Policy fee</td><td class="num">' + IC.money(q.fee) + '</td><td>Surcharge</td><td class="num">' + IC.money(q.tax) + '</td><td><b>Total</b></td><td class="num"><b>' + IC.money(q.total) + '</b></td></tr></tbody></table>' : '<div class="empty">No quote yet. Use Quote when the steps up to Coverages are complete.</div>') +
+        (issues.length ? '<table class="gw-lv"><thead><tr><th>Type</th><th>Underwriting issue</th><th>Status</th></tr></thead><tbody>' + issues.map(function (i) { return '<tr><td>' + i.sev + '</td><td>' + esc(i.msg) + '</td><td>' + (i.approved ? 'Approved' : i.requested ? 'Approval requested' : 'Open') + '</td></tr>' }).join('') + '</tbody></table>' : '<div class="empty">No underwriting issues.</div>') + '</div>'
+    }
+    return '<div class="ws-dock" id="SubmissionWizard-Worksheet"><div class="ws-bar"><b>Worksheet</b> &nbsp; <span id="SubmissionWizard-Worksheet-summary">' + summary + '</span><a class="gw-btn sm" data-act="ws-toggle" id="SubmissionWizard-Worksheet-toggle">' + (ws.open ? 'Collapse &#9662;' : 'Expand &#9652;') + '</a></div>' + body + '</div>'
+  }
+
+  function startSubmission(acctId) {
+    var a = find(db.accounts, acctId)
+    var ns = IC.blankSub(a); ns.id = IC.nextId('sub'); ns.acct = a.id; db.submissions.push(ns); IC.save()
+    say('info', ['Submission SUB-' + ns.id + ' was created for account ' + a.id + '.']); go('#/submission/' + ns.id + '/0')
+  }
   function wizardStep(sub) {
     var d = sub.data
     switch (curStep) {
@@ -498,12 +551,17 @@
   function denied(section, title, msg) {
     return page(section, title, '', claimSide(''), '', '<div class="gw-valres"><div class="hd">Access denied</div><ul><li>' + msg + '</li></ul></div>')
   }
-  function claimTable(list) {
+  function claimTable(list, id) {
     if (!list.length) return '<div class="empty">No claims matched your search criteria.</div>'
-    return '<table class="gw-lv" id="ClaimResultsLV"><thead><tr><th>Claim #</th><th>Account</th><th>Loss date</th><th>Loss type</th><th>Status</th><th class="num">Reserve</th><th class="num">Paid</th></tr></thead><tbody>' + list.map(function (c, i) {
-      var t = IC.claimTotals(c), a = find(db.accounts, c.acct)
-      return '<tr><td><a id="ClaimResultsLV-' + i + '-Number" data-nav="#/claim/' + c.id + '">' + c.number + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + IC.fmtDate(c.lossDate) + '</td><td>' + c.lossType + '</td><td>' + statusPill(c.status) + '</td><td class="num">' + IC.money(t.reserve) + '</td><td class="num">' + IC.money(t.paid) + '</td></tr>'
-    }).join('') + '</tbody></table>'
+    id = id || 'ClaimResultsLV'
+    return lvTable(id, [
+      { label: 'Claim #', val: function (c) { return c.number }, html: function (c, i) { return '<a id="' + id + '-' + i + '-Number" data-nav="#/claim/' + c.id + '">' + c.number + '</a>' } },
+      { label: 'Account', val: function (c) { return IC.acctName(find(db.accounts, c.acct)) }, html: function (c) { return esc(IC.acctName(find(db.accounts, c.acct))) } },
+      { label: 'Loss date', val: function (c) { return c.lossDate }, html: function (c) { return IC.fmtDate(c.lossDate) } },
+      { label: 'Loss type', val: function (c) { return c.lossType }, html: function (c) { return c.lossType } },
+      { label: 'Status', val: function (c) { return c.status }, html: function (c) { return statusPill(c.status) } },
+      { label: 'Reserve', num: true, val: function (c) { return IC.claimTotals(c).reserve }, html: function (c) { return IC.money(IC.claimTotals(c).reserve) } },
+      { label: 'Paid', num: true, val: function (c) { return IC.claimTotals(c).paid }, html: function (c) { return IC.money(IC.claimTotals(c).paid) } }], list, { pageSize: 8 })
   }
   function claimsDesktop() {
     if (!isClaimsUser()) return ''
@@ -516,7 +574,7 @@
       }).join('') + '</tbody></table>' : '<div class="empty">No payments waiting.</div>', true)
     }
     var open = db.claims.filter(function (c) { return c.status === 'Open' })
-    return out + panel('Open Claims (' + open.length + ')', claimTable(open), true)
+    return out + panel('Open Claims (' + open.length + ')', claimTable(open, 'DesktopClaimsLV'), true)
   }
   function runClaimSearch() {
     var s = searchForm, n = (s.claim || '').trim().toUpperCase()
@@ -655,11 +713,15 @@
   }
   function viewBillingList() {
     var asOf = IC.billingDate()
-    var rows = db.policies.map(function (p) {
-      var v = IC.billingView(p, asOf), a = find(db.accounts, p.acct)
-      return '<tr><td><a id="BillingAccountsLV-' + p.id + '-Policy" data-nav="#/billing/' + p.id + '">' + p.number + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + p.billing.plan + '</td><td>' + statusPill(v.state) + '</td><td class="num">' + IC.money(v.due) + '</td><td class="num">' + IC.money(v.past) + '</td><td class="num">' + IC.money(v.credit) + '</td></tr>'
-    }).join('')
-    return page('billing', 'Billing Accounts', 'Billing date ' + IC.fmtDate(asOf), billSide(0), '', panel('Accounts', '<table class="gw-lv" id="BillingAccountsLV"><thead><tr><th>Policy</th><th>Insured</th><th>Plan</th><th>State</th><th class="num">Balance due</th><th class="num">Past due</th><th class="num">Credit</th></tr></thead><tbody>' + rows + '</tbody></table>', true))
+    var items = db.policies.map(function (p) { return { p: p, v: IC.billingView(p, asOf), a: find(db.accounts, p.acct) } })
+    return page('billing', 'Billing Accounts', 'Billing date ' + IC.fmtDate(asOf), billSide(0), '', panel('Accounts', lvTable('BillingAccountsLV', [
+      { label: 'Policy', val: function (x) { return x.p.number }, html: function (x) { return '<a id="BillingAccountsLV-' + x.p.id + '-Policy" data-nav="#/billing/' + x.p.id + '">' + x.p.number + '</a>' } },
+      { label: 'Insured', val: function (x) { return IC.acctName(x.a) }, html: function (x) { return esc(IC.acctName(x.a)) } },
+      { label: 'Plan', val: function (x) { return x.p.billing.plan }, html: function (x) { return x.p.billing.plan } },
+      { label: 'State', val: function (x) { return x.v.state }, html: function (x) { return statusPill(x.v.state) } },
+      { label: 'Balance due', num: true, val: function (x) { return x.v.due }, html: function (x) { return IC.money(x.v.due) } },
+      { label: 'Past due', num: true, val: function (x) { return x.v.past }, html: function (x) { return IC.money(x.v.past) } },
+      { label: 'Credit', num: true, val: function (x) { return x.v.credit }, html: function (x) { return IC.money(x.v.credit) } }], items, { pageSize: 8 }), true))
   }
   function viewBilling(id) {
     var p = find(db.policies, id)
@@ -675,9 +737,17 @@
     inner += panel('Account Summary', '<div class="gw-cols"><dl class="kv"><dt>Policy</dt><dd><a data-nav="#/policy/' + p.id + '">' + p.number + '</a> ' + statusPill(p.status) + '</dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Payment plan</dt><dd id="BillingAccount-Plan">' + b.plan + '</dd><dt>Account state</dt><dd id="BillingAccount-State">' + statusPill(v.state) + '</dd><dt>Billing date</dt><dd>' + IC.fmtDate(asOf) + '</dd></dl>' +
       '<dl class="kv"><dt>Total charges</dt><dd id="BillingAccount-Total">' + IC.money(v.total) + '</dd><dt>Total paid</dt><dd id="BillingAccount-Paid">' + IC.money(v.paid) + '</dd><dt>Balance due</dt><dd id="BillingAccount-Due">' + IC.money(v.due) + '</dd><dt>Past due</dt><dd id="BillingAccount-PastDue">' + IC.money(v.past) + '</dd><dt>Credit balance</dt><dd id="BillingAccount-Credit">' + IC.money(v.credit) + '</dd>' +
       (v.nextDue ? '<dt>Next invoice</dt><dd>#' + v.nextDue.n + ' due ' + IC.fmtDate(v.nextDue.due) + ' ' + IC.money(v.nextDue.remaining) + '</dd>' : '') + '</dl></div>')
-    inner += panel('Invoices', '<table class="gw-lv" id="BillingAccount-InvoicesLV"><thead><tr><th>#</th><th>Description</th><th>Bill date</th><th>Due</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Remaining</th><th>Status</th></tr></thead><tbody>' + v.invoices.map(function (i, k) {
-      return '<tr id="BillingAccount-InvoicesLV-' + k + '"><td>' + i.n + '</td><td>' + i.label + (i.fee ? ' <span class="muted">(fee ' + IC.money(i.fee) + ')</span>' : '') + '</td><td>' + IC.fmtDate(i.billDate) + '</td><td>' + IC.fmtDate(i.due) + '</td><td class="num">' + IC.money(i.amount) + '</td><td class="num">' + IC.money(i.applied) + '</td><td class="num">' + IC.money(i.remaining) + '</td><td>' + statusPill(i.status) + '</td></tr>'
-    }).join('') + '</tbody></table>', true)
+    v.invoices.forEach(function (i, k) { i.k = k })
+    inner += panel('Invoices', lvTable('BillingAccount-InvoicesLV', [
+      { label: '#', val: function (i) { return i.n }, html: function (i) { return i.n } },
+      { label: 'Description', val: function (i) { return i.label }, html: function (i) { return i.label + (i.fee ? ' <span class="muted">(fee ' + IC.money(i.fee) + ')</span>' : '') } },
+      { label: 'Bill date', val: function (i) { return i.billDate }, html: function (i) { return IC.fmtDate(i.billDate) } },
+      { label: 'Due', val: function (i) { return i.due }, html: function (i) { return IC.fmtDate(i.due) } },
+      { label: 'Amount', num: true, val: function (i) { return i.amount }, html: function (i) { return IC.money(i.amount) } },
+      { label: 'Applied', num: true, val: function (i) { return i.applied }, html: function (i) { return IC.money(i.applied) } },
+      { label: 'Remaining', num: true, val: function (i) { return i.remaining }, html: function (i) { return IC.money(i.remaining) } },
+      { label: 'Status', val: function (i) { return i.status }, html: function (i) { return statusPill(i.status) } }],
+      v.invoices, { select: clerk, key: function (i) { return i.n }, canSelect: function (i) { return i.open }, rowId: function (i) { return 'BillingAccount-InvoicesLV-' + i.k }, toolbar: clerk ? btn('inv-pay-sel', 'Pay Selected', 'sm', 'BillingAccount-InvoicesLV-PaySelected') : '' }), true)
     inner += panel('Payments (' + b.payments.length + ')', b.payments.length ? '<table class="gw-lv" id="BillingAccount-PaymentsLV"><thead><tr><th>#</th><th>Received</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>' + b.payments.map(function (x, k) {
       return '<tr><td>' + x.id + '</td><td>' + IC.fmtDate(x.date) + '</td><td>' + x.method + '</td><td>' + esc(x.ref) + '</td><td class="num">' + IC.money(x.amount) + '</td><td>' + statusPill(x.status) + (x.reason ? ' <span class="muted">' + esc(x.reason) + '</span>' : '') + '</td><td>' + esc(x.by) + '</td><td>' + (clerk && x.status === 'Applied' ? btn('bill-reverse', 'Reverse', 'sm', 'BillingAccount-PaymentsLV-' + k + '-Reverse').replace('data-act', 'data-id="' + x.id + '" data-act') : '') + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No payments received.</div>', true)
@@ -690,7 +760,7 @@
     if (!p) return notFound('Billing account')
     if (!isBillingUser()) return page('billing', 'Make Payment', '', billSide(0), '', '<div class="gw-valres"><div class="hd">Access denied</div><ul><li>Only a Billing Clerk can record payments. Your role: ' + esc(user.role) + '.</li></ul></div>')
     var asOf = IC.billingDate(), v = IC.billingView(p, asOf)
-    if (!bpay) bpay = { amount: v.due > 0 ? v.due.toFixed(2) : '', method: '', ref: '', date: IC.fmtDate(asOf) }
+    if (!bpay) { bpay = { amount: bpayPrefill != null ? bpayPrefill : v.due > 0 ? v.due.toFixed(2) : '', method: '', ref: '', date: IC.fmtDate(asOf) }; bpayPrefill = null }
     var P = 'MakePayment-MakePaymentScreen-MakePaymentDV'
     return page('billing', 'Make Payment - ' + p.number, '', billSide(p.id), btn('bill-pay-submit', 'Submit', 'primary', 'MakePayment-Submit') + btn('bill-cancel', 'Cancel', '', 'MakePayment-Cancel'),
       panel('Account', '<dl class="kv"><dt>Balance due</dt><dd id="MakePayment-Due">' + IC.money(v.due) + '</dd><dt>Past due</dt><dd>' + IC.money(v.past) + '</dd><dt>Credit balance</dt><dd>' + IC.money(v.credit) + '</dd></dl>') +
@@ -796,7 +866,7 @@
     if (!/^#\/fnol/.test(location.hash)) fnol = null
     resForm = null; payForm = null; payPreview = null; bpay = null; bref = null; chgForm = null; noteForm = null
     if (!/\/cancel$/.test(location.hash)) { cancelForm = null; cancelPreview = null }
-    window.scrollTo(0, 0); render()
+    lv = {}; window.scrollTo(0, 0); render()
   })
 
   document.addEventListener('change', function (e) {
@@ -854,9 +924,7 @@
         searchRes = { policies: db.policies.filter(function (p) { return !pn || p.number.indexOf(pn) !== -1 }) }; render(); return
       case 'acct-create': createAccount(); return
       case 'acct-cancel': acctForm = null; go('#/desktop'); return
-      case 'new-sub':
-        var acctId = +location.hash.split('/')[2], a = find(db.accounts, acctId)
-        var ns = IC.blankSub(a); ns.id = IC.nextId('sub'); ns.acct = a.id; db.submissions.push(ns); IC.save(); say('info', ['Submission SUB-' + ns.id + ' was created for account ' + a.id + '.']); go('#/submission/' + ns.id + '/0'); return
+      case 'new-sub': startSubmission(+location.hash.split('/')[2]); return
       case 'goto-step': go('#/submission/' + sub.id + '/' + el.getAttribute('data-step')); return
       case 'step-next': stepNext(); return
       case 'step-back': stepBack(); return
@@ -899,6 +967,33 @@
         if (rie.length) { say('err', ['The policy cannot be reinstated:'].concat(rie)); render(); return }
         modal = { title: 'Reinstate Policy', body: 'Reinstate policy ' + rip.number + '? Coverage lapses from ' + IC.fmtDate(rip.canceled.date) + ' to ' + IC.fmtDate(IC.billingDate()) + '.', okLabel: 'Reinstate', onOk: function () { IC.reinstate(rip, user.name, IC.billingDate()); say('info', ['Policy ' + rip.number + ' was reinstated. It is In Force again.']) } }
         render(); return
+      case 'lv-sort': {
+        var lvs = lv[el.getAttribute('data-lv')], lcol = +el.getAttribute('data-col')
+        lvs.sort = lvs.sort && lvs.sort.c === lcol ? (lvs.sort.d === 1 ? { c: lcol, d: -1 } : null) : { c: lcol, d: 1 }; render(); return
+      }
+      case 'lv-page': { var lp = lv[el.getAttribute('data-lv')]; lp.page = Math.max(0, lp.page + (+el.getAttribute('data-d'))); render(); return }
+      case 'lv-check': lv[el.getAttribute('data-lv')].sel[el.getAttribute('data-key')] = el.checked; render(); return
+      case 'lv-all': { var la = lv[el.getAttribute('data-lv')]; la.keys.forEach(function (k) { la.sel[k] = el.checked }); render(); return }
+      case 'ws-toggle': ws.open = !ws.open; render(); return
+      case 'acct-sub-sel': {
+        var sa = lvSelected('AccountResultsLV')
+        if (sa.length !== 1) { say('err', [sa.length ? 'Select only one account to start a submission.' : 'Select an account first.']); render(); return }
+        startSubmission(+sa[0]); return
+      }
+      case 'sub-withdraw-sel': {
+        var ws2 = lvSelected('DesktopSubmissions')
+        if (!ws2.length) { say('err', ['Select at least one submission to withdraw.']); render(); return }
+        modal = { title: 'Withdraw Transaction', body: 'Withdraw ' + ws2.length + ' selected submission(s)? They can no longer be edited.', okLabel: 'Withdraw', onOk: function () {
+          ws2.forEach(function (k) { var x = find(db.submissions, k); if (x) x.status = 'Withdrawn' }); IC.save(); say('info', [ws2.length + ' submission(s) were withdrawn.']) } }
+        render(); return
+      }
+      case 'inv-pay-sel': {
+        var ks = lvSelected('BillingAccount-InvoicesLV')
+        if (!ks.length) { say('err', ['Select at least one open invoice to pay.']); render(); return }
+        var bpol = find(db.policies, location.hash.split('/')[2]), bvw = IC.billingView(bpol, IC.billingDate()), sum = 0
+        bvw.invoices.forEach(function (i) { if (ks.indexOf(String(i.n)) !== -1) sum += i.remaining })
+        bpayPrefill = (Math.round(sum * 100) / 100).toFixed(2); go('#/billing/' + bpol.id + '/pay'); return
+      }
       case 'note-add':
         var nk = el.getAttribute('data-ent').split(':'), ne = nk[0] === 'policy' ? find(db.policies, nk[1]) : nk[0] === 'claim' ? find(db.claims, nk[1]) : find(db.accounts, nk[1])
         var nerr = []

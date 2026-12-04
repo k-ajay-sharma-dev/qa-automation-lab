@@ -149,3 +149,19 @@ table.gw-lv { width: 100%; border-collapse: collapse; }
 .doc code { background: #eef2f6; padding: 0 4px; border-radius: 2px; }
 .doc .tip { background: #fffaf0; border: 1px solid #e0c27a; padding: 8px 12px; margin: 10px 0; }
 .doc .rid { white-space: nowrap; font-weight: 700; color: #1f4f7b; }
+
+/* ---------- list view toolbar, paging, sorting ---------- */
+.lv-tb { padding: 6px 8px; border-bottom: 1px solid #d3dbe4; background: #f3f6f9; display: flex; gap: 6px; }
+.lv-pager { padding: 6px 10px; border-top: 1px solid #e3e8ee; background: #f9fbfd; display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.gw-lv th.sortable { cursor: pointer; user-select: none; }
+.gw-lv th.sortable:hover { background: #d5e3f1; }
+.gw-lv input[type=checkbox] { margin: 0; }
+a.gw-btn.disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
+
+/* ---------- worksheet docked at the bottom of the wizard ---------- */
+.ws-dock { position: fixed; left: 200px; right: 130px; bottom: 0; z-index: 60; background: #fff; border: 1px solid #5b7089; border-bottom: 0; box-shadow: 0 -3px 12px rgba(0,0,0,.18); }
+.ws-bar { background: linear-gradient(#e9f0f7, #cfdcea); padding: 5px 12px; display: flex; align-items: center; gap: 10px; color: #12314f; }
+.ws-bar .gw-btn { margin-left: auto; }
+.ws-body { max-height: 230px; overflow: auto; padding: 4px 8px 8px; }
+.ws-body .empty { padding: 6px; }
+.gw-main { padding-bottom: 70px; }

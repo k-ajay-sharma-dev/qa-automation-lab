@@ -195,6 +195,18 @@
   <div class="tip"><b>Worked example.</b> Policy PA0005001 (TX, premium before fees $480.00, 365 day term). On day 30 a second 2022 vehicle is added. New premium before fees: 2 x 480.00 = 960.00, less 5% = 912.00. Difference 432.00. Days remaining 335 of 365: 432.00 x 335 / 365 = <b>396.49</b>. Surcharge 9.91. <b>Total change $406.40</b>. Renewal of the same policy: 912.00 x 1.03 = 939.36, plus policy fee 25.00 and surcharge 23.48 (2.5% of 939.36) = <b>$987.84</b>.</div>
   <p class="muted">Policy change, renewal, notes and activities are available in the web application. The REST API (section 11) does not offer them in this release.</p>
 
+  <h2>13. List views and the worksheet (release 6)</h2>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">LV-1</td><td><b>Sorting.</b> Clicking a column header of a list sorts ascending, a second click descending, a third click clears the sort. An arrow shows the direction. Money and number columns sort by value, dates by date, not as text.</td></tr>
+    <tr><td class="rid">LV-2</td><td><b>Paging.</b> Lists show 8 rows per page. With more rows a pager shows "Page x of y", the item count and Previous / Next; Previous is disabled on page 1 and Next on the last page. Sorting applies to all rows, not only to the page shown.</td></tr>
+    <tr><td class="rid">LV-3</td><td><b>Row selection.</b> A list with a toolbar has a checkbox per row and a select-all checkbox for the rows on the page. Selected rows are highlighted. Selection and sort are forgotten when the user opens another page.</td></tr>
+    <tr><td class="rid">LV-4</td><td><b>Account results toolbar.</b> <i>New Submission</i> needs exactly one selected account: none gives "Select an account first.", two or more give "Select only one account to start a submission."</td></tr>
+    <tr><td class="rid">LV-5</td><td><b>My Open Submissions toolbar.</b> <i>Withdraw Selected</i> needs at least one selected submission, asks for confirmation and withdraws all selected ones.</td></tr>
+    <tr><td class="rid">LV-6</td><td><b>Invoices toolbar (Billing Clerk).</b> Only open invoices (Billed or Past Due) have an enabled checkbox. <i>Pay Selected</i> opens Make Payment with the sum of the remaining amounts of the selected invoices. With nothing selected it shows "Select at least one open invoice to pay."</td></tr>
+    <tr><td class="rid">WKS-1</td><td>The submission, change and renewal wizard has a <b>worksheet</b> docked at the bottom of the page. Collapsed it shows the total (or "Not quoted") and the number of underwriting issues, with how many block the quote or the bind. Expanded it shows the premium, fee, surcharge and total and the list of underwriting issues with their status. It is always up to date with the data entered.</td></tr>
+  </table>
+
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>
   <ol>
@@ -216,6 +228,7 @@
     <li>Delinquency timeline: move the billing date to each of day 0, 5, 6, 10, 11 and 21 after a due date and run the batch each time. Write down what you expect first.</li>
     <li>Payments: pay less, exactly, and more than the balance; pay with each method with a good and a bad reference; reverse a payment and check the fee; refund more than the credit.</li>
     <li>Change and renewal: add a vehicle on day 1, mid-term and on the last day; remove a vehicle (a credit); try to renew too early; compare the renewal total with a hand calculation.</li>
+    <li>List views: create more than 8 accounts, search with no criteria and check paging, sorting across pages and what happens to the selection when you change page or sort.</li>
     <li>Cross-module: cancel for non-payment, then file claims with loss dates before the cancellation, during the lapse and after reinstatement.</li>
   </ul>
   <h3>Defect report template</h3>
