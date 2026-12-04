@@ -72,5 +72,5 @@ Put \`POST /reset\` in a TestNG \`@BeforeClass\` or \`@BeforeMethod\`. Without i
     'Typing dates that will be in the past next month. Derive them from LocalDate.now().',
   ],
   tryIt: `Start the API (\`npm run api:insurecore\`) and try \`GET http://localhost:5182/api/v1/health\` in the browser. In Postman or curl log in with \`POST /auth/login\` (\`agent1\`, \`Test@123\`), copy the token, then call \`GET /policies/PA0005001\` (a seeded policy) with the header \`Authorization: Bearer <token>\`. Then call it without the header and note the status and the error code. Compare with the same data in the web app at http://localhost:5180/practice-site/insurecore/index.html.`,
-  problems: ['ins-010', 'ins-011'],
+  problems: ['ins-010', 'ins-011', 'ins-016'],
 }

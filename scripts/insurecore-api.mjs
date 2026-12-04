@@ -29,6 +29,13 @@
 //   POST   /submissions/{id}/approval-requests       { issueKey } -> 201 (Producer asks the Underwriter)
 //   POST   /submissions/{id}/approvals               { issueKey } -> 201 · 403 FORBIDDEN unless Underwriter
 //   POST   /submissions/{id}/bind                    { issue?: true } -> 201 policy · 422 NOT_QUOTED | UW_APPROVAL_REQUIRED
+//                                                    (for a policy change: 200 and the changed policy; for a renewal: 201 and the new policy period)
+//   POST   /policies/{number}/changes                { effectiveDate, description } -> 201 change job (a submission with kind "Change")
+//                                                    · 422 VALIDATION_FAILED · 409 JOB_IN_PROGRESS · 409 NOT_CHANGEABLE. Then use the submission
+//                                                    endpoints: PATCH data (policyInfo.effectiveDate, term, state and paymentPlan are read only: 422
+//                                                    READ_ONLY_FIELD), POST quote (quote.change has the prorated amounts), approvals, bind.
+//   POST   /policies/{number}/renewals               -> 201 renewal job (kind "Renewal") · 422 RENEWAL_NOT_ALLOWED. Same endpoints afterwards.
+//   GET|POST /accounts/{id}/notes   /policies/{number}/notes   /claims/{number}/notes     { topic?, subject, body } -> 201 · 422
 //   GET    /policies/{number}                        200 policy · 404 POLICY_NOT_FOUND
 //   POST   /policies/{number}/cancellation-quotes    { date, source } -> 200 refund preview
 //   POST   /policies/{number}/cancellations          { reason, source, date } -> 201 policy · 422 VALIDATION_FAILED
@@ -98,7 +105,7 @@ function fieldName(path, prefix = '') {
   const out = parts.map((p, i) => (/^\d+$/.test(p) ? `[${p}]` : (i ? '.' : '') + (FIELD[p] || p))).join('')
   return (prefix ? prefix + '.' : '') + out.replace(/\.\[/g, '[')
 }
-const apiMsg = (m) => m.replace(/MM\/DD\/YYYY/g, 'YYYY-MM-DD')
+const apiMsg = (m) => m.replace(/MM\/DD\/YYYY/g, 'YYYY-MM-DD').replace(/(\d{2})\/(\d{2})\/(\d{4})/g, '$3-$1-$2')
 const detailsFrom = (errs, prefix) => errs.map((e) => ({ field: fieldName(e.path, prefix), message: apiMsg(e.msg) }))
 function validationFailed(errs, prefix) { return err(422, 'VALIDATION_FAILED', 'The request has validation errors', detailsFrom(errs, prefix)) }
 
@@ -172,15 +179,15 @@ function dataView(x) {
   }
 }
 function quoteView(q) {
-  return { state: q.state, ratedDriver: q.ratedDriver, driverFactor: q.factor, vehicles: q.lines.map((v) => ({ vehicle: v.vehicle, coverages: v.parts.map((p) => ({ name: p[0], premium: p[1] })), premium: v.total })), multiCarDiscount: q.discount, premium: q.premium, policyFee: q.fee, surcharge: q.tax, totalCost: q.total }
+  return { renewalAdjustment: q.adjustment || 0, change: q.change ? { effectiveDate: q.change.date, currentPremium: q.change.current, newPremium: q.change.newPremium, difference: q.change.difference, remainingDays: q.change.remainingDays, totalDays: q.change.totalDays, proratedChange: q.change.prorated, surcharge: q.change.tax, totalChange: q.change.total } : undefined, state: q.state, ratedDriver: q.ratedDriver, driverFactor: q.factor, vehicles: q.lines.map((v) => ({ vehicle: v.vehicle, coverages: v.parts.map((p) => ({ name: p[0], premium: p[1] })), premium: v.total })), multiCarDiscount: q.discount, premium: q.premium, policyFee: q.fee, surcharge: q.tax, totalCost: q.total }
 }
 function submissionView(s) {
-  return { id: s.id, accountId: s.acct, status: s.status, data: dataView(s.data), underwritingIssues: IC.uwIssues(s).map((i) => ({ key: i.key, type: i.sev, message: i.msg, approvalRequested: i.requested, approved: i.approved })), quote: s.quote ? quoteView(s.quote) : null }
+  return { id: s.id, kind: s.kind || 'New Business', policyNumber: s.polId ? db().policies.find((x) => x.id === s.polId).number : undefined, accountId: s.acct, status: s.status, data: dataView(s.data), underwritingIssues: IC.uwIssues(s).map((i) => ({ key: i.key, type: i.sev, message: i.msg, approvalRequested: i.requested, approved: i.approved })), quote: s.quote ? quoteView(s.quote) : null }
 }
 function invalidatePlan(s) { if (s.quote) { s.quote = null; s.status = 'Draft' } }
 
 function policyView(p) {
-  return { number: p.number, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
+  return { number: p.number, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, renewalOf: p.renewalOf ? db().policies.find((x) => x.id === p.renewalOf).number : null, renewedBy: p.renewedBy ? db().policies.find((x) => x.id === p.renewedBy).number : null, openJob: IC.openJob(p) ? IC.openJob(p).id : null, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
 }
 function billingView(p) {
   const asOf = IC.billingDate(), v = IC.billingView(p, asOf)
@@ -259,7 +266,14 @@ route('PATCH', '/submissions/{id}', async ({ req, m }) => {
   auth(req, ['Producer', 'Underwriter', 'Administrator'])
   const s = submissionBy(m[1])
   if (s.status === 'Bound' || s.status === 'Withdrawn') throw err(409, 'SUBMISSION_CLOSED', `Submission is ${s.status} and cannot be changed`)
-  applyData(s, await readJson(req)); invalidatePlan(s); IC.save()
+  const body = await readJson(req)
+  if (s.kind && body.policyInfo) {
+    const i = body.policyInfo, d = s.data.info
+    const ro = [['effectiveDate', isoToUi(i.effectiveDate), d.eff], ['term', i.term, d.term], ['state', i.state, d.state]].concat(s.kind === 'Change' ? [['paymentPlan', i.paymentPlan, d.plan]] : [])
+    const bad = ro.filter(([k, v, cur]) => i[k] !== undefined && String(v) !== String(cur))
+    if (bad.length) throw err(422, 'READ_ONLY_FIELD', `These fields cannot be changed on a ${s.kind.toLowerCase()}`, bad.map(([k]) => ({ field: 'policyInfo.' + k, message: 'is read only' })))
+  }
+  applyData(s, body); invalidatePlan(s); IC.save()
   return { status: 200, body: submissionView(s) }
 })
 route('POST', '/submissions/{id}/quote', ({ req, m }) => {
@@ -270,7 +284,7 @@ route('POST', '/submissions/{id}/quote', ({ req, m }) => {
   if (errs.length) throw validationFailed(errs)
   const blockers = IC.uwIssues(s).filter((i) => i.sev === 'Block Quote')
   if (blockers.length) throw err(422, 'NOT_ELIGIBLE', 'A quote cannot be produced for this risk', blockers.map((b) => ({ field: b.key, message: b.msg })))
-  s.quote = IC.rate(s); s.status = 'Quoted'; IC.save()
+  s.quote = s.kind === 'Change' ? IC.rateChange(s, db().policies.find((x) => x.id === s.polId)) : IC.rate(s); s.status = 'Quoted'; IC.save()
   return { status: 200, body: submissionView(s) }
 })
 route('POST', '/submissions/{id}/approval-requests', async ({ req, m }) => {
@@ -298,11 +312,56 @@ route('POST', '/submissions/{id}/bind', async ({ req, m }) => {
   if (s.status !== 'Quoted' || !s.quote) throw err(422, 'NOT_QUOTED', 'The submission must be quoted before it can be bound')
   const open = IC.uwIssues(s).filter((i) => i.sev === 'Block Bind' && !i.approved)
   if (open.length) throw err(422, 'UW_APPROVAL_REQUIRED', 'Underwriter approval is required before binding', open.map((i) => ({ field: i.key, message: i.msg })))
+  if (s.kind === 'Change') {
+    const cp = db().policies.find((x) => x.id === s.polId)
+    IC.applyChange(s, cp, u.name)
+    return { status: 200, body: policyView(cp) }
+  }
+  if (s.kind === 'Renewal') {
+    const np = IC.renewalPolicy(s, db().policies.find((x) => x.id === s.polId), b.issue ? 'In Force' : 'Bound', u.name)
+    return { status: 201, body: policyView(np), headers: { Location: `/api/v1/policies/${np.number}` } }
+  }
   const pol = IC.policyFromSub(s, db(), b.issue ? 'In Force' : 'Bound')
   if (b.issue) pol.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: u.name })
   s.status = 'Bound'; db().policies.push(pol); IC.save()
   return { status: 201, body: policyView(pol), headers: { Location: `/api/v1/policies/${pol.number}` } }
 })
+
+route('POST', '/policies/{n}/changes', async ({ req, m }) => {
+  auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const p = policyBy(m[1]), b = await readJson(req)
+  const open = IC.openJob(p)
+  if (open) throw err(409, 'JOB_IN_PROGRESS', `A ${open.kind.toLowerCase()} job (submission ${open.id}) is already in progress on this policy`)
+  if (p.status !== 'In Force') throw err(409, 'NOT_CHANGEABLE', `A ${p.status} policy cannot be changed`)
+  const { errs, date } = IC.changeCheck(p, isoToUi(b.effectiveDate || ''), b.description)
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((e) => ({ field: { date: 'effectiveDate', reason: 'description' }[e.path], message: apiMsg(e.msg) })))
+  const s = IC.newJob('Change', p, { eff: p.eff, changeDate: date, reason: String(b.description).trim() })
+  return { status: 201, body: submissionView(s), headers: { Location: `/api/v1/submissions/${s.id}` } }
+})
+route('POST', '/policies/{n}/renewals', ({ req, m }) => {
+  auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const p = policyBy(m[1]), errs = IC.renewCheck(p)
+  if (errs.length) throw err(422, 'RENEWAL_NOT_ALLOWED', 'The policy cannot be renewed', errs.map((x) => ({ message: x })))
+  const s = IC.newJob('Renewal', p, { eff: p.exp })
+  return { status: 201, body: submissionView(s), headers: { Location: `/api/v1/submissions/${s.id}` } }
+})
+const notesView = (e) => ({ data: (e.notes || []).map((n) => ({ topic: n.topic, subject: n.subject, body: n.body, author: n.by, date: n.t })) })
+function noteRoutes(base, finder) {
+  route('GET', base + '/{id}/notes', ({ req, m }) => { auth(req); return { status: 200, body: notesView(finder(m[1])) } })
+  route('POST', base + '/{id}/notes', async ({ req, m }) => {
+    const u = auth(req)
+    const e = finder(m[1]), b = await readJson(req), bad = []
+    if (!String(b.subject || '').trim()) bad.push({ field: 'subject', message: 'is required' })
+    if (!String(b.body || '').trim()) bad.push({ field: 'body', message: 'is required' })
+    if (b.topic !== undefined && !['General', 'Customer contact', 'Underwriting', 'Payment', 'Coverage'].includes(b.topic)) bad.push({ field: 'topic', message: 'must be General, Customer contact, Underwriting, Payment or Coverage' })
+    if (bad.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', bad)
+    IC.addNote(e, b.topic || 'General', String(b.subject).trim(), String(b.body).trim(), u.name)
+    return { status: 201, body: notesView(e) }
+  })
+}
+noteRoutes('/accounts', account)
+noteRoutes('/policies', policyBy)
+noteRoutes('/claims', claimBy)
 
 route('GET', '/policies/{n}', ({ req, m }) => { auth(req); return { status: 200, body: policyView(policyBy(m[1])) } })
 function cancelChecks(p, b) {

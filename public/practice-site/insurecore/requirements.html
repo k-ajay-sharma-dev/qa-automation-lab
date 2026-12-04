@@ -175,6 +175,7 @@
     <tr><td class="rid">API-3</td><td>Every business rule in sections 2 to 10 gives the same result through the API as through the web application: the same Total Cost for the same data, the same underwriting issues, the same payment routing, the same delinquency timeline.</td></tr>
     <tr><td class="rid">API-4</td><td>Dates are ISO (YYYY-MM-DD) in the API. Creating a resource returns 201 with a <code>Location</code> header.</td></tr>
     <tr><td class="rid">API-5</td><td><code>PUT /clock</code> moves the billing date and <code>POST /billing/batch-runs</code> (Administrator) runs the billing batch, so a delinquency timeline can be tested in seconds. <code>PUT /defects</code> switches seeded defects on (all, a hidden mystery set per area, or a list), exactly like the Test Lab.</td></tr>
+    <tr><td class="rid">API-6</td><td><b>Change, renewal and notes.</b> <code>POST /policies/{number}/changes</code> (effectiveDate, description) and <code>POST /policies/{number}/renewals</code> start a job and return a submission with <code>kind</code> "Change" or "Renewal". The job then uses the submission endpoints: <code>PATCH</code> (policyInfo.effectiveDate, term and state are read only, and paymentPlan too on a change: 422 READ_ONLY_FIELD), <code>quote</code> (<code>quote.change</code> has the prorated amounts, <code>quote.renewalAdjustment</code> the 3%), approvals and <code>bind</code> (a change returns 200 with the changed policy; a renewal returns 201 with the new term). A second job on the same policy gives 409 JOB_IN_PROGRESS; a renewal outside the allowed period gives 422 RENEWAL_NOT_ALLOWED. Notes: <code>GET|POST /accounts/{id}/notes</code>, <code>/policies/{number}/notes</code>, <code>/claims/{number}/notes</code>.</td></tr>
   </table>
   <div class="tip">Endpoint list: see the comment at the top of <code>scripts/insurecore-api.mjs</code>. The lessons in the <b>Insurance Lab</b> section of the app walk through the API step by step.</div>
 
@@ -193,7 +194,7 @@
     <tr><td class="rid">ACT-1</td><td>The Desktop shows <b>My Activities</b> by role: Producer, submissions to complete and policies due for renewal; Underwriter, issues waiting for approval; Claims Supervisor, payments to approve and injury claims to review; Billing Clerk, past-due accounts and pending cancellations. Open change and renewal jobs show for every role.</td></tr>
   </table>
   <div class="tip"><b>Worked example.</b> Policy PA0005001 (TX, premium before fees $480.00, 365 day term). On day 30 a second 2022 vehicle is added. New premium before fees: 2 x 480.00 = 960.00, less 5% = 912.00. Difference 432.00. Days remaining 335 of 365: 432.00 x 335 / 365 = <b>396.49</b>. Surcharge 9.91. <b>Total change $406.40</b>. Renewal of the same policy: 912.00 x 1.03 = 939.36, plus policy fee 25.00 and surcharge 23.48 (2.5% of 939.36) = <b>$987.84</b>.</div>
-  <p class="muted">Policy change, renewal, notes and activities are available in the web application. The REST API (section 11) does not offer them in this release.</p>
+  <p class="muted">Policy change, renewal and notes are also available in the REST API (API-6). Activities are web application only.</p>
 
   <h2>13. List views and the worksheet (release 6)</h2>
   <table>
