@@ -515,6 +515,7 @@
       (p.canceled ? '<dt>Canceled</dt><dd>' + IC.fmtDate(p.canceled.date) + ' (' + esc(p.canceled.reason) + '), refund ' + IC.money(p.canceled.refund) + '</dd>' : '') + '</dl>')
     inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
     inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    inner += documentsPanel(p)
     inner += notesPanel(p, 'policy:' + p.id)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
     return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + inner)
@@ -791,6 +792,26 @@
       '<div style="padding:10px 12px;border-top:1px solid #e3e8ee">' + fld('note', 'Topic', 'topic', P, { type: 'select', options: ['General', 'Customer contact', 'Underwriting', 'Payment', 'Coverage'] }) + fld('note', 'Subject', 'subject', P, { req: 1 }) + fld('note', 'Note', 'body', P, { req: 1, type: 'area' }) +
       '<div style="margin-left:190px">' + btn('note-add', 'Add Note', 'sm', P + '-Add').replace('data-act', 'data-ent="' + key + '" data-act') + '</div></div>', true)
   }
+  // Documents are generated from the policy history, like a document-production queue
+  function policyDocs(p) {
+    var docs = [], h = p.history || []
+    if (h.length) docs.push({ type: 'Declarations', name: 'Declarations page ' + p.number, t: h[0].t, text: 'Policy ' + p.number + ' | ' + IC.fmtDate(p.eff) + ' to ' + IC.fmtDate(p.exp) + ' | ' + p.term + ' | Total premium ' + IC.money(p.premium) })
+    h.forEach(function (x) {
+      var w = x.what
+      if (/^Policy change/.test(w)) docs.push({ type: 'Endorsement', name: 'Endorsement', t: x.t, text: w })
+      else if (/^Renewal of/.test(w)) docs.push({ type: 'Renewal', name: 'Renewal declarations', t: x.t, text: w })
+      else if (/^Reinstated/.test(w)) docs.push({ type: 'Notice', name: 'Reinstatement notice', t: x.t, text: w })
+      else if (/^Cancel/.test(w)) docs.push({ type: 'Notice', name: 'Cancellation confirmation', t: x.t, text: w })
+    })
+    if (p.pendingCancel) docs.push({ type: 'Notice', name: 'Notice of cancellation', t: p.pendingCancel.sent || (h.length ? h[h.length - 1].t : new Date().toISOString()), text: 'This policy will be canceled on ' + IC.fmtDate(p.pendingCancel.date) + ' for non-payment unless the past-due amount is paid.' })
+    return docs
+  }
+  function documentsPanel(p) {
+    var docs = policyDocs(p), P = 'PolicyFile_Documents'
+    return panel('Documents (' + docs.length + ')', '<table class="gw-lv" id="' + P + 'LV"><thead><tr><th>Name</th><th>Type</th><th>Date</th><th>Status</th></tr></thead><tbody>' + docs.map(function (d, i) {
+      return '<tr><td><a data-act="doc-view" data-i="' + i + '" data-pol="' + p.id + '" id="' + P + 'LV-' + i + '-Name">' + esc(d.name) + '</a></td><td>' + d.type + '</td><td>' + new Date(d.t).toLocaleDateString() + '</td><td>Final</td></tr>'
+    }).join('') + '</tbody></table>', true)
+  }
   function activitiesPanel() {
     var rows = [], asOf = IC.billingDate()
     function add(type, subject, href, due) { rows.push({ type: type, subject: subject, href: href, due: due || '' }) }
@@ -996,6 +1017,9 @@
         bvw.invoices.forEach(function (i) { if (ks.indexOf(String(i.n)) !== -1) sum += i.remaining })
         bpayPrefill = (Math.round(sum * 100) / 100).toFixed(2); go('#/billing/' + bpol.id + '/pay'); return
       }
+      case 'doc-view':
+        var dp = find(db.policies, el.getAttribute('data-pol')), dd = policyDocs(dp)[parseInt(el.getAttribute('data-i'), 10)]
+        modal = { title: dd.name, body: '<p>' + esc(dd.text) + '</p><p class="muted">Generated ' + new Date(dd.t).toLocaleString() + '</p>', okLabel: 'Close', noCancel: true }; render(); return
       case 'note-add':
         var nk = el.getAttribute('data-ent').split(':'), ne = nk[0] === 'policy' ? find(db.policies, nk[1]) : nk[0] === 'claim' ? find(db.claims, nk[1]) : find(db.accounts, nk[1])
         var nerr = []
