@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { lessonsInCategory } from '../data/lessons.js'
 import { problems } from '../data/problems.js'
@@ -24,6 +24,13 @@ export default function GuidewirePage() {
 
 function GuidewireLab() {
   const [page, setPage] = useState('insurecore/index.html')
+  // cloud sync brought newer lab data from the account: load the lab again so it shows it
+  const [loads, setLoads] = useState(0)
+  useEffect(() => {
+    const reload = () => setLoads((n) => n + 1)
+    window.addEventListener('qa:external-reload', reload)
+    return () => window.removeEventListener('qa:external-reload', reload)
+  }, [])
   const base = `${location.origin}${location.pathname.replace(/[^/]*$/, '')}practice-site/`
   return (
     <div className="category-page">
@@ -73,7 +80,7 @@ function GuidewireLab() {
               Open in new tab ↗
             </a>
           </div>
-          <iframe key={page} title="Guidewire Lab" src={`practice-site/${page}`} />
+          <iframe key={`${page}#${loads}`} title="Guidewire Lab" src={`practice-site/${page}`} />
         </div>
       </div>
     </div>

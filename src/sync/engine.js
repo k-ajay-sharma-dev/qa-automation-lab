@@ -9,7 +9,7 @@
 import { initializeApp } from 'firebase/app'
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth'
 import { collection, doc, getDocs, getFirestore, query, serverTimestamp, Timestamp, where, writeBatch } from 'firebase/firestore'
-import { onLocalChange, readMeta, SYNCED_KEYS, writeMeta } from '../store/local.js'
+import { EXTERNAL_KEYS, onLocalChange, readMeta, SYNCED_KEYS, writeMeta } from '../store/local.js'
 import { reloadFromStorage } from '../store/progress.js'
 import { reloadSettings } from '../store/settings.js'
 import { reloadLessons } from '../store/lessons.js'
@@ -22,6 +22,15 @@ const STATE_KEYS = SYNCED_KEYS.filter((k) => k !== PROGRESS_KEY)
 // { uid, lastPull: {seconds, nanoseconds}, pushed: {problemId: updatedAt}, pushedKeys: {key: ms} }
 const SYNC_STATE_KEY = 'qa.sync.state'
 const BATCH_SIZE = 400 // Firestore allows 500 writes per batch
+const MAX_VALUE_BYTES = 900_000 // a Firestore document holds at most 1 MiB; a bigger value would fail the whole batch
+
+// A cheap fingerprint (length + FNV-1a) to notice when a page outside the app changed one of the EXTERNAL_KEYS.
+function fingerprint(value) {
+  if (value == null) return 'null'
+  let h = 0x811c9dc5
+  for (let i = 0; i < value.length; i++) h = Math.imul(h ^ value.charCodeAt(i), 0x01000193)
+  return `${value.length}:${(h >>> 0).toString(36)}`
+}
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 
@@ -48,6 +57,9 @@ function reloadAll() {
   reloadSettings()
   reloadLessons()
 }
+
+// the Guidewire lab page reads its data once when it loads: tell it to load again
+const reloadLab = () => window.dispatchEvent(new Event('qa:external-reload'))
 
 let auth
 let db
@@ -89,6 +101,7 @@ export function start() {
       for (const key of [...SYNCED_KEYS, 'qa.sync.meta']) localStorage.removeItem(key)
       writeSyncState({ uid: u.uid, project })
       reloadAll()
+      reloadLab()
     } else if (!synced.uid || !synced.project) {
       // first sign-in here: whatever this browser already has is uploaded to the account
       writeSyncState({ ...synced, uid: u.uid, project })
@@ -97,6 +110,10 @@ export function start() {
   })
 
   onLocalChange(() => schedule(3000))
+  // the Guidewire lab, in the iframe or another tab, writes localStorage itself: the browser reports it here
+  window.addEventListener('storage', (e) => {
+    if (EXTERNAL_KEYS.includes(e.key)) schedule(3000)
+  })
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && Date.now() - lastRun > 30000) schedule(0)
   })
@@ -186,6 +203,15 @@ async function syncOnce(uid) {
   const meta = readMeta()
   // data saved before sync existed has no change time: treat it as the oldest version
   for (const key of STATE_KEYS) if (meta[key] == null && localStorage.getItem(key) != null) meta[key] = 1
+  // the Guidewire lab writes its keys itself: a value that differs from the one last synced was changed here now.
+  // A key never synced in this browser keeps the oldest time, so a fresh lab (its seed data) never replaces the account's.
+  const lastSeen = { ...synced.seen }
+  let labChanged = false
+  for (const key of EXTERNAL_KEYS) {
+    const fp = fingerprint(localStorage.getItem(key))
+    if (lastSeen[key] !== undefined && lastSeen[key] !== fp) meta[key] = Date.now()
+    lastSeen[key] = fp
+  }
   remoteState.forEach((d) => {
     seen(d)
     const key = d.id
@@ -196,11 +222,16 @@ async function syncOnce(uid) {
       else localStorage.setItem(key, value)
       meta[key] = updatedAt
       pushedKeys[key] = updatedAt
+      if (EXTERNAL_KEYS.includes(key)) {
+        lastSeen[key] = fingerprint(value)
+        labChanged = true
+      }
       changed = true
     }
   })
   writeMeta(meta)
   if (changed) reloadAll()
+  if (labChanged) reloadLab()
 
   // ---- push what changed here
   const ops = []
@@ -215,9 +246,14 @@ async function syncOnce(uid) {
   for (const key of STATE_KEYS) {
     const at = meta[key] ?? 0
     if (at <= (pushedKeys[key] ?? 0)) continue
+    const value = localStorage.getItem(key)
+    if (value != null && new TextEncoder().encode(value).length > MAX_VALUE_BYTES) {
+      console.warn(`Cloud sync: ${key} is too large to save to the account, so it stays in this browser only.`)
+      continue
+    }
     ops.push({
       ref: doc(ref('state'), key),
-      data: { value: localStorage.getItem(key), updatedAt: at, syncedAt: serverTimestamp() },
+      data: { value, updatedAt: at, syncedAt: serverTimestamp() },
       done: () => (pushedKeys[key] = at),
     })
   }
@@ -227,7 +263,7 @@ async function syncOnce(uid) {
     chunk.forEach((op) => batch.set(op.ref, op.data))
     await batch.commit()
     chunk.forEach((op) => op.done())
-    writeSyncState({ ...readSyncState(), uid, pushed, pushedKeys })
+    writeSyncState({ ...readSyncState(), uid, pushed, pushedKeys, seen: lastSeen })
   }
 
   writeSyncState({
@@ -235,6 +271,7 @@ async function syncOnce(uid) {
     uid,
     pushed,
     pushedKeys,
+    seen: lastSeen,
     lastPull: newest ? { seconds: newest.seconds, nanoseconds: newest.nanoseconds } : synced.lastPull,
   })
 }

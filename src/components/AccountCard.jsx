@@ -55,7 +55,7 @@ export function AccountCard() {
             {sync.state === 'error' && sync.error ? ` — ${sync.error}` : ''}
           </p>
           <p className="muted small">
-            Problems, timers, mock-interview history and these settings are saved to your Google account automatically, so
+            Problems, timers, mock-interview history, Guidewire Lab tickets and data, and these settings are saved to your Google account automatically, so
             they are the same on every device where you sign in.
           </p>
           <div className="settings-actions">
