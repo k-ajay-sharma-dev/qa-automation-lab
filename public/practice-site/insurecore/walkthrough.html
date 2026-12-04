@@ -21,7 +21,7 @@
   <h2>Part 0. Set-up</h2>
   <table>
     <tr><th>#</th><th>Do</th><th>Expect</th></tr>
-    <tr><td class="n">0.1</td><td>In the project folder run <code>npm run dev</code>. Open the app, then <b>Guidewire Lab</b> Open the app, then <b>Practice Site</b> &gt; <b>InsureCore PolicyHub</b>gt; <b>Lab Home</b> in the left menu. Open it in its own tab with "Open in new tab".</td><td>The login page of InsureCore.</td></tr>
+    <tr><td class="n">0.1</td><td>In the project folder run <code>npm run dev</code>. Open the app, then <b>Guidewire Lab</b> &gt; <b>Lab Home</b> in the left menu. Open it in its own tab with "Open in new tab".</td><td>The login page of InsureCore.</td></tr>
     <tr><td class="n">0.2</td><td>Log in as <code>agent1</code> / <code>Test@123</code>. Click the purple <b>Test Lab</b> button. Click <b>Reset all data</b> and confirm. Click <b>Defects off</b>.</td><td>The Test Lab says "Off - app behaves correctly". Billing date is today with 0 days offset.</td></tr>
     <tr><td class="n">0.3</td><td>Check the data: Desktop, Search with no criteria.</td><td>4 seeded accounts (1001 John Smith, 1002 Maria Gonzalez, 1003 Priya Patel, 1004 Acme Logistics LLC), policy <b>PA0005001</b> (In Force, Monthly, $517.00), claim <b>CL0007001</b> (Open).</td></tr>
   </table>
@@ -253,6 +253,25 @@
     <tr><td class="n">15.6</td><td>Policy change and renewal over the API as in parts 7 and 8 (see the comment at the top of <code>scripts/insurecore-api.mjs</code>).</td><td>The same $406.40 / $531.76 results; 409 for a second job; 422 READ_ONLY_FIELD.</td><td>API-6</td></tr>
     <tr><td class="n">15.7</td><td>PUT <code>/clock</code> {"offsetDays": 21}, POST <code>/billing/batch-runs</code> as admin1.</td><td>The same delinquency actions as in part 12.</td><td>API-5</td></tr>
   </table>
+
+  <h2>Part 15A. The other lines of business</h2>
+  <p>Homeowners, Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners and Personal Umbrella use the same wizard, policy file, claims and billing as auto. For each line do the <b>same pass</b> as parts 3 to 11 and add the line-specific checks below. Choose the line on the <b>Offerings</b> step (the first step of a new submission; account 1004 Acme Logistics for the commercial lines, 1002 Maria Gonzalez for the umbrella). Defects off. Rules and worked examples: <a href="requirements.html">requirements</a> sections 14 to 20; background: <a href="lines-of-business.html">lines of business</a>.</p>
+  <table>
+    <tr><th>#</th><th>Do</th><th>Expect</th></tr>
+    <tr><td class="n">15A.1</td><td>Homeowners: quote the home from the requirements worked example (section 14.2), bind and issue.</td><td>Premium $996.36, Total Cost $1,046.27. <i>(HO-RAT)</i></td></tr>
+    <tr><td class="n">15A.2</td><td>Homeowners: a business run from the home answered Yes; then a pool answered Yes.</td><td>The first stops the quote (Block Quote); the pool needs approval. <i>(HO-UWR)</i></td></tr>
+    <tr><td class="n">15A.3</td><td>Commercial Property: Office, Masonry, protection class 5, sprinklers Yes, deductible 2500, 12 months, one building 500,000 / BPP 100,000 / Business Income 50,000.</td><td>Premium 663.00, Total Cost $704.58. Then a building of 4,500,000 / 800,000 / 300,000 gives $5,879.80 and a Block Bind. <i>(CP-RAT, CP-UWR-4)</i></td></tr>
+    <tr><td class="n">15A.4</td><td>Commercial Property claim: Fire with a business interruption exposure.</td><td>Three exposures (building, contents, business income); the deductible is taken once. <i>(CP claims)</i></td></tr>
+    <tr><td class="n">15A.5</td><td>General Liability: 1M / 2M, deductible 1000, classes Retail store (sales 400,000) and Office (payroll 100,000).</td><td>Sum 498.75 raised by an adjustment of 1.25 to the minimum 500.00; Total Cost $537.50. <i>(GL-RAT)</i></td></tr>
+    <tr><td class="n">15A.6</td><td>General Liability claim: set a reserve of 1,000,001 (each occurrence limit is 1,000,000).</td><td>The reserve is refused with a message naming the limit. <i>(GL claims)</i></td></tr>
+    <tr><td class="n">15A.7</td><td>Workers' Compensation: modifier 1.10, Plumbing payroll 500,000 and Clerical office payroll 80,000.</td><td>Total Cost $24,092.00. A modifier of 1.51 needs underwriting referral. Clerical only, payroll 80,000, modifier 1.00: premium 910.00 (minimum premium plus expense constant). <i>(WC-RAT, WC-UWR)</i></td></tr>
+    <tr><td class="n">15A.8</td><td>Commercial Auto: three vehicles (Medium truck 45,000, Van 35,000, Light truck 30,000), one driver, Intermediate radius.</td><td>Fleet discount 5%, Total Cost $6,090.93. Add a driver under 21: Block Bind, approve as uw1. <i>(CA-RAT, CA-UWR)</i></td></tr>
+    <tr><td class="n">15A.9</td><td>Businessowners: Retail, Masonry, class 4, no sprinklers, liability 1,000,000, sales 600,000, building 400,000, BPP 100,000.</td><td>Property 650.00 plus liability 480.00 in the Rating Basis; Total Cost $1,183.25. <i>(BOP-RAT)</i></td></tr>
+    <tr><td class="n">15A.10</td><td>Personal Umbrella: limit 1,000,000, 2 drivers, 1 home, 2 vehicles. Then an underlying auto limit of 249,999.</td><td>Premium 230.40, Total Cost $261.16. The low underlying limit refuses the quote. <i>(UMB-RAT, UMB-UWR)</i></td></tr>
+    <tr><td class="n">15A.11</td><td>Personal Umbrella claim: underlying Auto, gross payment 270,000 by a Supervisor.</td><td>Deductible 250,000, net 20,000, status Paid. <i>(UMB claims)</i></td></tr>
+    <tr><td class="n">15A.12</td><td>For every line you issued: change the policy, check the Endorsement document, pay the first invoice as bill1, then cancel.</td><td>The change is prorated (CHG-2), the document appears (DOC-1), the refund follows the cancellation rules. <i>(CHG, DOC-1, CAN)</i></td></tr>
+  </table>
+  <div class="tip">The lab tickets in the guide panel (group <b>Lines of business</b>, INS-1501 to INS-1512, and the Homeowners labs INS-1401 to INS-1405) practise the same paths with the steps ticking by themselves. <code>npm run check:lob</code> runs the same lifecycle against the REST API for all eight lines.</div>
 
   <h2>Part 16. Hunt the seeded defects</h2>
   <ol>
