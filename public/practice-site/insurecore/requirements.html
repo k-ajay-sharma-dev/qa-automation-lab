@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InsureCore PolicyHub - Business Requirements</title>
+  <link rel="stylesheet" href="ic.css">
+</head>
+<body style="background:#e9edf1">
+<div class="doc">
+  <h1>InsureCore PolicyHub - Business Requirements</h1>
+  <p>Personal Auto, release 1 (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
+
+  <h2>1. Roles and permissions</h2>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">ROL-1</td><td>Producer can create accounts, create and quote submissions, request approval and bind.</td></tr>
+    <tr><td class="rid">ROL-2</td><td>Underwriter can do everything a Producer can and is the only role that can approve a referred underwriting issue.</td></tr>
+    <tr><td class="rid">ROL-3</td><td>Only an Administrator can open the Administration tab. Other roles see an Access denied message.</td></tr>
+    <tr><td class="rid">ROL-4</td><td>A locked user cannot log in. A wrong password shows a generic message that does not say which part was wrong.</td></tr>
+  </table>
+
+  <h2>2. Accounts</h2>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">ACC-1</td><td>A Person account needs first name, last name, date of birth (MM/DD/YYYY, not in the future), address, city, state and a 5 digit ZIP. A Company account needs a company name instead of the person fields.</td></tr>
+    <tr><td class="rid">ACC-2</td><td>Phone is optional but must be 555-555-5555 format. Email is optional but must be a valid address.</td></tr>
+    <tr><td class="rid">ACC-3</td><td>A second Person account with the same first name, last name and date of birth (any letter case) must be refused with a message naming the existing account. A company with the same name is also a duplicate.</td></tr>
+    <tr><td class="rid">ACC-4</td><td>Account search by last name or company is a "contains" search and is not case sensitive. Account number is an exact match. Criteria combine with AND.</td></tr>
+  </table>
+
+  <h2>3. Submission wizard</h2>
+  <p>Steps in order: Offerings, Qualification, Policy Info, Drivers, Vehicles, Coverages, Risk Analysis, Quote, Policy Review. Next validates the current step. A step further ahead is not reachable from the left menu until it has been visited. Changing any data after a quote discards the quote and the Quote and Policy Review steps become unavailable until a new quote is produced.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">SUB-1</td><td>All three qualification questions must be answered.</td></tr>
+    <tr><td class="rid">SUB-2</td><td>Effective Date is required, in MM/DD/YYYY, not in the past and not more than 60 days in the future.</td></tr>
+    <tr><td class="rid">SUB-3</td><td>If a Prior Insurer other than None is chosen, Years with Prior Insurer is required and must be a whole number 0 to 99.</td></tr>
+    <tr><td class="rid">SUB-4</td><td>At least one driver and one vehicle are required.</td></tr>
+    <tr><td class="rid">SUB-5</td><td>Driver: first and last name, date of birth (driver must be 16 or older on the effective date), license number (one letter then 7 digits, no two drivers with the same number), license state, years licensed (whole number), at-fault accidents (whole number, 0 or more), moving violations (whole number, 0 or more).</td></tr>
+    <tr><td class="rid">SUB-6</td><td>Vehicle: VIN of exactly 17 letters and digits without I, O or Q; model year 1900 up to next year; make; model; cost new a whole number above 0; primary use; annual mileage 0 to 100,000; garaging ZIP of 5 digits.</td></tr>
+    <tr><td class="rid">SUB-7</td><td>Every validation error is listed in the Validation Results box at the top and the field is highlighted. The Clear link removes the box.</td></tr>
+    <tr><td class="rid">SUB-8</td><td>Going Back to an earlier step must never lose or change data that was already entered.</td></tr>
+  </table>
+
+  <h2>4. Rating</h2>
+  <p>Premium is calculated per vehicle, then discounted, then fees are added. All amounts round to cents at each line.</p>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">RAT-1</td><td><b>Base rate</b> per vehicle per 12 months by base state: CA 520, TX 480, NY 610, FL 640, IL 450, WA 400. A 6 month term uses half of every amount (including the optional coverage prices).</td></tr>
+    <tr><td class="rid">RAT-2</td><td><b>Vehicle age factor</b> (current year minus model year): 0 to 2 years 1.20, 3 to 7 years 1.00, 8 to 15 years 0.85, over 15 years 0.75.</td></tr>
+    <tr><td class="rid">RAT-3</td><td><b>Use factor</b>: Pleasure 0.90, Commute 1.00, Business 1.20. <b>Mileage factor</b>: up to 7,500 is 0.90; 7,501 to 15,000 is 1.00; above 15,000 is 1.15.</td></tr>
+    <tr><td class="rid">RAT-4</td><td><b>Driver factor</b> is taken from the single highest-risk driver. Age on the effective date: under 25 is 1.45, 25 to 64 is 1.00, 65 and over is 1.15. Add 0.20 for each at-fault accident (counting at most 3) and 0.10 for each moving violation. If years licensed is under 3, multiply the result by 1.10. Age is the real age: a birthday after the effective date does not count yet.</td></tr>
+    <tr><td class="rid">RAT-5</td><td><b>Vehicle base</b> = base rate x vehicle age x use x mileage x driver factor x term factor. Coverage premiums: Liability = 45% of vehicle base x liability factor (50/100 is 0.90, 100/300 is 1.00, 250/500 is 1.25). Collision = 35% x deductible factor (250 is 1.15, 500 is 1.00, 1000 is 0.85, None is not charged). Comprehensive = 20% x deductible factor (100 is 1.10, 250 is 1.00, 500 is 0.90, None is not charged).</td></tr>
+    <tr><td class="rid">RAT-6</td><td><b>Optional coverages</b> per vehicle per 12 months: Uninsured Motorist 45, Rental 30, Roadside 18.</td></tr>
+    <tr><td class="rid">RAT-7</td><td><b>Multi-car discount</b> on the premium: 2 vehicles 5%, 3 or more vehicles 10%.</td></tr>
+    <tr><td class="rid">RAT-8</td><td><b>Fees</b>: policy fee 25.00 flat. State surcharge is 2.5% of the discounted premium. Total Cost = premium + fee + surcharge.</td></tr>
+    <tr><td class="rid">RAT-9</td><td>The Total Cost shown on the Quote screen and on the Policy Review screen must be the same, and must be the premium stored on the bound policy.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> CA, 12 months, one 2020 vehicle used for Commute, 12,000 miles, one 36 year old driver with no accidents and 8 years licensed, 100/300 liability, 500 collision, 250 comprehensive, no options. Vehicle base = 520 x 1.00 x 1.00 x 1.00 x 1.00 = 520.00. Liability 234.00 + Collision 182.00 + Comprehensive 104.00 = 520.00. Fee 25.00, surcharge 13.00, <b>Total Cost 558.00</b>.</div>
+
+  <h2>5. Underwriting</h2>
+  <table>
+    <tr><th>ID</th><th>Trigger</th><th>Effect</th></tr>
+    <tr><td class="rid">UWR-1</td><td>A driver is under 18 on the effective date</td><td><b>Block Bind</b>: needs Underwriter approval.</td></tr>
+    <tr><td class="rid">UWR-2</td><td>A driver has 3 or more at-fault accidents</td><td><b>Block Quote</b>: not eligible. Fix the data to continue.</td></tr>
+    <tr><td class="rid">UWR-3</td><td>DUI question answered Yes</td><td><b>Block Bind</b>.</td></tr>
+    <tr><td class="rid">UWR-4</td><td>Commercial or ride-share use answered Yes</td><td><b>Block Quote</b>.</td></tr>
+    <tr><td class="rid">UWR-5</td><td>Prior cancellation answered Yes</td><td><b>Block Bind</b>.</td></tr>
+    <tr><td class="rid">UWR-6</td><td>Vehicle model year before 1981</td><td><b>Block Quote</b>.</td></tr>
+    <tr><td class="rid">UWR-7</td><td>Vehicle cost new above $75,000</td><td><b>Block Bind</b>.</td></tr>
+    <tr><td class="rid">UWR-8</td><td colspan="2">A Producer can request approval for a Block Bind issue; only an Underwriter can approve it. Bind Only and Issue Policy must both be refused while any Block Bind issue is not approved.</td></tr>
+  </table>
+
+  <h2>6. Binding and issuing</h2>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">BND-1</td><td>Bind Only creates the policy with status Bound. Issue Policy (after a confirmation dialog) creates it In Force. A Bound policy can be issued later from Actions.</td></tr>
+    <tr><td class="rid">BND-2</td><td>Policy numbers are unique and never reused. A bound submission cannot be edited again.</td></tr>
+    <tr><td class="rid">BND-3</td><td>Withdraw Transaction (after confirmation) closes a submission so that it cannot be edited or bound.</td></tr>
+  </table>
+
+  <h2>7. Cancellation</h2>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CAN-1</td><td>Only In Force or Bound policies can be canceled. Source is Insured or Carrier. Reason and Cancellation Date are required.</td></tr>
+    <tr><td class="rid">CAN-2</td><td>The date must lie between the effective and expiration dates. An insured-requested cancellation cannot be backdated before today. A carrier cancellation needs at least 10 days notice from today.</td></tr>
+    <tr><td class="rid">CAN-3</td><td>Pro-rata refund = premium before fees x unearned days / term days, where unearned days = days from the cancellation date to the expiration date. An insured-requested cancellation has a short-rate penalty of 10% of that refund. Fees are never refunded.</td></tr>
+    <tr><td class="rid">CAN-4</td><td>The policy then shows status Canceled with the date, reason and refund, and a Transactions line.</td></tr>
+  </table>
+
+  <h2>8. How to practise</h2>
+  <h3>Manual testing</h3>
+  <ol>
+    <li>Read sections 2 to 7 and write test cases: positive, negative and boundary (for example effective date today, yesterday and day 61; a driver turning 25 on the effective date).</li>
+    <li>Execute them. For every mismatch write a defect report: title, steps, expected result (with the requirement ID), actual result, severity.</li>
+    <li>Open the <b>Test Lab</b> (purple button in the application). Choose <b>Mystery mode</b>: five seeded defects become active and are not named. Find as many as you can, then reveal the answer key and compare.</li>
+  </ol>
+  <h3>Good test charters</h3>
+  <ul>
+    <li>Rating: change one factor at a time and recompute the premium by hand with the worked example.</li>
+    <li>Underwriting: take each trigger through the full path Producer request, Underwriter approval, bind.</li>
+    <li>Data integrity: edit data after quoting; use Back and Next; open the same submission after logging out and in.</li>
+    <li>Roles: try each page as each role; try the browser Back button after logging out.</li>
+    <li>Dates: leap day, month end, 6 month versus 12 month terms for the expiration date.</li>
+  </ul>
+  <h3>Defect report template</h3>
+  <table>
+    <tr><th>Title</th><td>One line: what is wrong and where</td></tr>
+    <tr><th>Environment</th><td>User, browser, defect mode</td></tr>
+    <tr><th>Steps</th><td>Numbered, with the exact data used</td></tr>
+    <tr><th>Expected</th><td>Requirement ID and the correct value</td></tr>
+    <tr><th>Actual</th><td>What the application did, with a screenshot</td></tr>
+    <tr><th>Severity / priority</th><td>Business impact, how likely users meet it</td></tr>
+  </table>
+  <p class="muted">Automation (Selenium, Playwright, API) exercises for this application are added in later releases of the course. The element ids in the application are stable and follow a long, screen-qualified pattern on purpose.</p>
+</div>
+</body>
+</html>

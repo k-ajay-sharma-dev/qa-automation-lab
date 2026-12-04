@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InsureCore PolicyHub - Login</title>
+  <link rel="stylesheet" href="ic.css">
+</head>
+<body>
+  <div class="lg-wrap">
+    <div class="lg-card">
+      <div class="lg-top">
+        <div class="logo">Insure<b>Core</b> PolicyHub</div>
+        <div class="sub">Policy administration - training environment</div>
+      </div>
+      <form class="lg-body" id="LoginScreen-LoginDV" novalidate>
+        <div class="lg-msg" id="LoginScreen-LoginDV-ErrorMsg" role="alert" hidden></div>
+        <label for="Login-LoginScreen-LoginDV-username">User Name</label>
+        <input type="text" id="Login-LoginScreen-LoginDV-username" name="username" autocomplete="username">
+        <label for="Login-LoginScreen-LoginDV-password">Password</label>
+        <input type="password" id="Login-LoginScreen-LoginDV-password" name="password" autocomplete="current-password">
+        <button type="submit" class="btn-login" id="Login-LoginScreen-LoginDV-submit">Log In</button>
+        <div class="lg-hint">
+          <b>Training users</b> (password <code>Test@123</code>)<br>
+          <code>agent1</code> Producer - creates accounts and submissions<br>
+          <code>uw1</code> Underwriter - approves referred risks<br>
+          <code>admin1</code> Administrator - users and settings<br>
+          <code>locked1</code> locked account (negative test)
+        </div>
+      </form>
+    </div>
+  </div>
+  <script src="ic-core.js"></script>
+  <script>
+    if (IC.currentUser()) location.replace('app.html#/desktop')
+    document.getElementById('LoginScreen-LoginDV').addEventListener('submit', function (e) {
+      e.preventDefault()
+      var r = IC.login(document.getElementById('Login-LoginScreen-LoginDV-username').value, document.getElementById('Login-LoginScreen-LoginDV-password').value)
+      var box = document.getElementById('LoginScreen-LoginDV-ErrorMsg')
+      if (!r.ok) { box.textContent = r.msg; box.hidden = false; return }
+      location.href = 'app.html#/desktop'
+    })
+  </script>
+</body>
+</html>

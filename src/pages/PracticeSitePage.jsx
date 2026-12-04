@@ -13,6 +13,8 @@ const PAGES = [
   ['frames.html', 'Frames', 'An iframe and a nested iframe with a form'],
   ['windows.html', 'Windows', 'New tab and popup window handling'],
   ['dynamic.html', 'Dynamic elements', 'Changing ids, shadow DOM, hover menu, drag and drop'],
+  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy system (Guidewire-style): accounts, quote and bind wizard, underwriting, cancellation, seeded defects'],
+  ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating rules and test charters for the insurance app'],
 ]
 
 export default function PracticeSitePage() {
