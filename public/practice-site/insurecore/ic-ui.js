@@ -4,6 +4,7 @@
   if (!user) { location.replace('index.html'); return }
   var db = IC.load()
   var $app = document.getElementById('app')
+  var XC = window.ICX || null // claims and billing extension (ic-ext-claims-ui.js): reopen, subrogation, salvage, litigation, SIU, vendors, write-off, commission, disbursement, collections, plan change
 
   var flash = null // { kind: 'err'|'info'|'warn', list: [] }
   var errPaths = {}
@@ -11,6 +12,7 @@
   var modal = null
   var openMenu = ''
   var lab = { open: false, key: false }
+  var X = null // policy administration and reinsurance extension (ic-xui-policy.js), created at the end of this file
   var acctForm = null, searchForm = { first: '', last: '', acct: '', state: '', policy: '', claim: '', cstatus: '' }, searchRes = null
   var cancelForm = null, cancelPreview = null
   var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null, chgForm = null, noteForm = null, bpayPrefill = null, ws = { open: false }
@@ -38,6 +40,9 @@
     if (root === 'chg') return chgForm
     if (root === 'note') return noteForm
     if (root === 'bref') return bref
+    var xr = X ? X.root(root) : null // policy administration forms (ic-xui-policy.js)
+    if (xr) return xr
+    if (XC && root in XC.forms) return XC.forms[root] || {}
     return {}
   }
   function isErr(root, path) { return !!errPaths[root + ':' + path] }
@@ -92,7 +97,7 @@
       tab('Policy', '#/search', section === 'policy', [['Search Policies', '#/search']]) +
       tab('Claim', '#/search', section === 'claim', [['New Claim...', '#/fnol'], ['Search Claims', '#/search']]) +
       tab('Billing', '#/billing', section === 'billing', [['Billing Accounts', '#/billing']]) +
-      tab('Search', '#/search', section === 'search') + tab('Administration', '#/admin', section === 'admin') + '</div>' +
+      tab('Search', '#/search', section === 'search') + tab('Administration', '#/admin', section === 'admin', [['Users and Batch Processes', '#/admin'], ['Reinsurance', '#/reinsurance']]) + '</div>' +
       inner + labHtml() + (modal ? modalHtml() : '')
   }
 
@@ -143,7 +148,7 @@
       '<h4>Documents</h4><a href="requirements.html" target="_blank">Business requirements and rating rules</a>' +
       '<h4>Data</h4>' + btn('lab-reset', 'Reset all data', 'sm') +
       '<h4>Billing date (simulated)</h4><p style="margin:0 0 4px">Billing date: <b id="TestLab-billingDate">' + IC.fmtDate(IC.billingDate()) + '</b> (today ' + (IC.clockOffset() >= 0 ? '+' : '') + IC.clockOffset() + ' days)</p>' +
-      btn('lab-clock', '+1 day', 'sm', 'TestLab-clock1').replace('data-act', 'data-n="1" data-act') + btn('lab-clock', '+7 days', 'sm', 'TestLab-clock7').replace('data-act', 'data-n="7" data-act') + btn('lab-clock', '+30 days', 'sm', 'TestLab-clock30').replace('data-act', 'data-n="30" data-act') + btn('lab-clock', 'Reset', 'sm', 'TestLab-clock0').replace('data-act', 'data-n="0" data-act') + '<br>' + btn('lab-batch', 'Run billing batch now', 'sm', 'TestLab-batch') +
+      btn('lab-clock', '+1 day', 'sm', 'TestLab-clock1').replace('data-act', 'data-n="1" data-act') + btn('lab-clock', '+7 days', 'sm', 'TestLab-clock7').replace('data-act', 'data-n="7" data-act') + btn('lab-clock', '+30 days', 'sm', 'TestLab-clock30').replace('data-act', 'data-n="30" data-act') + btn('lab-clock', '+1 year', 'sm', 'TestLab-clock365').replace('data-act', 'data-n="365" data-act') + btn('lab-clock', 'Reset', 'sm', 'TestLab-clock0').replace('data-act', 'data-n="0" data-act') + '<br>' + btn('lab-batch', 'Run billing batch now', 'sm', 'TestLab-batch') +
       '<h4>Defect mode</h4><p style="margin:0 0 4px">Status: <b>' + (cfg.mode === 'off' ? 'Off - app behaves correctly' : cfg.mode === 'mystery' ? n + ' hidden defects active' : n + ' defects active') + '</b></p>' +
       btn('lab-off', 'Defects off', 'sm', 'TestLab-off') + btn('lab-mystery', 'Mystery: policy (5 hidden)', 'sm', 'TestLab-mystery') + btn('lab-mystery-billing', 'Mystery: billing (5 hidden)', 'sm', 'TestLab-mysteryBilling') + btn('lab-mystery-claims', 'Mystery: claims (5 hidden)', 'sm', 'TestLab-mysteryClaims') + btn('lab-all', 'Enable all ' + IC.DEFECTS.length, 'sm', 'TestLab-all') +
       '<h4>Answer key</h4>' + btn('lab-key', lab.key ? 'Hide answer key' : 'Reveal answer key (spoilers)', 'sm', 'TestLab-key')
@@ -203,7 +208,7 @@
       fld('search', 'Account Number', 'acct', P) + fld('search', 'State', 'state', P, { type: 'select', options: STATE_LIST }) + '</div></div>' +
       '<div class="gw-toolbar" style="margin:0 0 0 190px">' + btn('search-accts', 'Search', 'primary', P + '-Search') + btn('search-reset', 'Reset', '', P + '-Reset') + '</div>')
     inner += panel('Policy Search', fld('search', 'Policy Number', 'policy', 'SearchPage-PolicySearch') + '<div class="gw-toolbar" style="margin:0 0 0 190px">' + btn('search-pols', 'Search', 'primary', 'SearchPage-PolicySearch-Search') + '</div>')
-    inner += panel('Claim Search', fld('search', 'Claim Number', 'claim', 'SearchPage-ClaimSearch', { ph: 'CL0007001' }) + fld('search', 'Status', 'cstatus', 'SearchPage-ClaimSearch', { type: 'select', options: ['Open', 'Closed'] }) + '<div class="gw-toolbar" style="margin:0 0 0 190px">' + btn('search-claims', 'Search', 'primary', 'SearchPage-ClaimSearch-Search') + '</div>')
+    inner += panel('Claim Search', fld('search', 'Claim Number', 'claim', 'SearchPage-ClaimSearch', { ph: 'CL0007001' }) + fld('search', 'Status', 'cstatus', 'SearchPage-ClaimSearch', { type: 'select', options: ['Open', 'Closed'] }) + (XC ? XC.claimSearchFields('SearchPage-ClaimSearch') : '') + '<div class="gw-toolbar" style="margin:0 0 0 190px">' + btn('search-claims', 'Search', 'primary', 'SearchPage-ClaimSearch-Search') + '</div>')
     if (searchRes) {
       if (searchRes.claims) inner += panel('Claim Results (' + searchRes.claims.length + ')', claimTable(searchRes.claims), true)
       if (searchRes.accounts) {
@@ -575,20 +580,20 @@
     var a = find(db.accounts, p.acct), d = p.data
     var canAct = p.status === 'In Force' || p.status === 'Bound'
     var tb = '<span class="gw-menu' + (openMenu === 'actions' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-actions" id="PolicyFile-Actions">Actions &#9662;</button><div class="items" id="PolicyFile-Actions-menu">' +
-      (p.status === 'Bound' ? '<a data-act="issue-pol" id="PolicyFile-Actions-Issue">Issue Policy</a>' : '') + (p.status === 'In Force' ? '<a data-nav="#/policy/' + p.id + '/change" id="PolicyFile-Actions-Change">Change Policy</a><a data-act="renew-pol" id="PolicyFile-Actions-Renew">Renew Policy</a>' : '<a class="off">Change Policy</a><a class="off">Renew Policy</a>') + (canAct ? '<a data-nav="#/policy/' + p.id + '/cancel" id="PolicyFile-Actions-Cancel">Cancel Policy</a>' : '<a class="off">Cancel Policy</a>') + '</div></span>'
+      (p.status === 'Bound' ? '<a data-act="issue-pol" id="PolicyFile-Actions-Issue">Issue Policy</a>' : '') + (p.status === 'In Force' ? '<a data-nav="#/policy/' + p.id + '/change" id="PolicyFile-Actions-Change">Change Policy</a><a data-act="renew-pol" id="PolicyFile-Actions-Renew">Renew Policy</a>' : '<a class="off">Change Policy</a><a class="off">Renew Policy</a>') + (canAct ? '<a data-nav="#/policy/' + p.id + '/cancel" id="PolicyFile-Actions-Cancel">Cancel Policy</a>' : '<a class="off">Cancel Policy</a>') + (X ? X.menu(p) : '') + '</div></span>'
     var inner = panel('Policy Summary', '<dl class="kv"><dt>Policy Number</dt><dd id="PolicyFile_Summary-PolicyNumber">' + p.number + '</dd><dt>Status</dt><dd id="PolicyFile_Summary-Status">' + statusPill(p.status) + '</dd><dt>Account</dt><dd><a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a></dd>' +
       '<dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Effective</dt><dd>' + IC.fmtDate(p.eff) + '</dd><dt>Expiration</dt><dd>' + IC.fmtDate(p.exp) + '</dd><dt>Term</dt><dd>' + p.term + '</dd><dt>Total Premium</dt><dd id="PolicyFile_Summary-Premium">' + IC.money(p.premium) + '</dd>' +
       (p.renewalOf ? '<dt>Renewal of</dt><dd><a data-nav="#/policy/' + p.renewalOf + '">' + esc(find(db.policies, p.renewalOf).number) + '</a></dd>' : '') + (p.renewedBy ? '<dt>Renewed as</dt><dd><a data-nav="#/policy/' + p.renewedBy + '">' + esc(find(db.policies, p.renewedBy).number) + '</a></dd>' : '') +
-      (p.canceled ? '<dt>Canceled</dt><dd>' + IC.fmtDate(p.canceled.date) + ' (' + esc(p.canceled.reason) + '), refund ' + IC.money(p.canceled.refund) + '</dd>' : '') + '</dl>')
+      (p.canceled ? '<dt>Canceled</dt><dd>' + IC.fmtDate(p.canceled.date) + ' (' + esc(p.canceled.reason) + '), refund ' + IC.money(p.canceled.refund) + '</dd>' : '') + (X ? X.summaryRows(p) : '') + '</dl>')
     if (IC.lobOf(p)) inner += lobRoPanels(d)
     else {
       inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
       inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
     }
-    inner += documentsPanel(p)
+    inner += (X ? X.panels(p) : '') + documentsPanel(p)
     inner += notesPanel(p, 'policy:' + p.id)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + inner)
+    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + (X ? X.banners(p) : '') + inner)
   }
 
   function viewCancel(id) {
@@ -634,7 +639,8 @@
       { label: 'Loss type', val: function (c) { return c.lossType }, html: function (c) { return c.lossType } },
       { label: 'Status', val: function (c) { return c.status }, html: function (c) { return statusPill(c.status) } },
       { label: 'Reserve', num: true, val: function (c) { return IC.claimTotals(c).reserve }, html: function (c) { return IC.money(IC.claimTotals(c).reserve) } },
-      { label: 'Paid', num: true, val: function (c) { return IC.claimTotals(c).paid }, html: function (c) { return IC.money(IC.claimTotals(c).paid) } }], list, { pageSize: 8 })
+      { label: 'Paid', num: true, val: function (c) { return IC.claimTotals(c).paid }, html: function (c) { return IC.money(IC.claimTotals(c).paid) } },
+      { label: 'Flags', html: function (c) { return XC ? XC.flags(c) : '' } }], list, { pageSize: 8 })
   }
   function claimsDesktop() {
     if (!isClaimsUser()) return ''
@@ -652,6 +658,7 @@
   function runClaimSearch() {
     var s = searchForm, n = (s.claim || '').trim().toUpperCase()
     searchRes = { claims: db.claims.filter(function (c) { return (!n || c.number.indexOf(n) !== -1) && (!s.cstatus || c.status === s.cstatus) }) }
+    if (XC) searchRes.claims = XC.filterClaims(searchRes.claims, s)
   }
 
   function viewFnol() {
@@ -733,11 +740,11 @@
     var pol = find(db.policies, c.pol), a = find(db.accounts, c.acct), t = IC.claimTotals(c)
     var work = isClaimsUser() && c.status === 'Open', sup = user.role === 'Claims Supervisor'
     var tb = '<span class="gw-menu' + (openMenu === 'claim' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-claim" id="ClaimFile-Actions">Actions &#9662;</button><div class="items" id="ClaimFile-Actions-menu">' +
-      (c.status === 'Open' ? (isClaimsUser() ? '<a data-act="claim-close" id="ClaimFile-Actions-Close">Close Claim</a>' : '<a class="off">Close Claim</a>') : (sup ? '<a data-act="claim-reopen" id="ClaimFile-Actions-Reopen">Reopen Claim</a>' : '<a class="off">Reopen Claim</a>')) + '</div></span>'
-    var inner = panel('Claim Summary', '<div class="gw-cols"><dl class="kv"><dt>Claim Number</dt><dd id="ClaimFile_Summary-Number">' + c.number + '</dd><dt>Status</dt><dd id="ClaimFile_Summary-Status">' + statusPill(c.status) + '</dd><dt>Policy</dt><dd><a data-nav="#/policy/' + pol.id + '">' + pol.number + '</a></dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Reported</dt><dd>' + IC.fmtDate(c.reported) + ' by ' + esc(c.reporter) + ' (' + c.reportedBy + ')</dd></dl>' +
+      (c.status === 'Open' ? (isClaimsUser() ? '<a data-act="claim-close" id="ClaimFile-Actions-Close">Close Claim</a>' : '<a class="off">Close Claim</a>') : (sup ? '<a data-act="claim-reopen" id="ClaimFile-Actions-Reopen">Reopen Claim</a>' : '<a class="off">Reopen Claim</a>')) + (XC ? XC.claimMenu(c) : '') + '</div></span>'
+    var inner = (XC ? XC.claimBanner(c) : '') + panel('Claim Summary', '<div class="gw-cols"><dl class="kv"><dt>Claim Number</dt><dd id="ClaimFile_Summary-Number">' + c.number + '</dd><dt>Status</dt><dd id="ClaimFile_Summary-Status">' + statusPill(c.status) + '</dd><dt>Policy</dt><dd><a data-nav="#/policy/' + pol.id + '">' + pol.number + '</a></dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Reported</dt><dd>' + IC.fmtDate(c.reported) + ' by ' + esc(c.reporter) + ' (' + c.reportedBy + ')</dd></dl>' +
       '<dl class="kv"><dt>Loss date</dt><dd>' + IC.fmtDate(c.lossDate) + '</dd><dt>Loss type</dt><dd>' + c.lossType + '</dd><dt>Location</dt><dd>' + esc(c.location) + '</dd>' + (c.product ? (c.extra || []).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>' }).join('') + (c.escalated ? '<dt>Review</dt><dd><span class="pill warn">Supervisor review</span></dd>' : '') : '<dt>At fault</dt><dd>' + c.atFault + '</dd><dt>Injuries</dt><dd>' + c.injuries + (c.escalated ? ' <span class="pill warn">Supervisor review</span>' : '') + '</dd><dt>Driver / Vehicle</dt><dd>' + esc(c.driver) + ' / ' + esc(c.vehicle) + '</dd>') + '</dl></div><p style="margin:6px 0 0">' + esc(c.desc) + '</p>')
     if (c.product && IC.lobOf(pol)) inner += panel('Risk Summary', '<dl class="kv" id="ClaimFile_RiskSummary"><dt>Product</dt><dd>' + esc(c.product) + '</dd>' + lobKv(pol.data) + '</dl>')
-    inner += panel('Financials','<dl class="kv"><dt>Total Reserve</dt><dd id="ClaimFile_Financials-Reserve">' + IC.money(t.reserve) + '</dd><dt>Total Paid</dt><dd id="ClaimFile_Financials-Paid">' + IC.money(t.paid) + '</dd><dt>Pending approval</dt><dd id="ClaimFile_Financials-Pending">' + IC.money(t.pending) + '</dd><dt>Remaining Reserve</dt><dd id="ClaimFile_Financials-Remaining">' + IC.money(t.remaining) + '</dd></dl>')
+    inner += panel('Financials','<dl class="kv"><dt>Total Reserve</dt><dd id="ClaimFile_Financials-Reserve">' + IC.money(t.reserve) + '</dd><dt>Total Paid</dt><dd id="ClaimFile_Financials-Paid">' + IC.money(t.paid) + '</dd><dt>Pending approval</dt><dd id="ClaimFile_Financials-Pending">' + IC.money(t.pending) + '</dd><dt>Remaining Reserve</dt><dd id="ClaimFile_Financials-Remaining">' + IC.money(t.remaining) + '</dd>' + (XC ? XC.finRows(c) : '') + '</dl>')
     inner += panel('Exposures (' + c.exposures.length + ')', c.exposures.length ? '<table class="gw-lv" id="ClaimFile-ExposuresLV"><thead><tr><th>#</th><th>Type</th><th>Claimant</th><th>Coverage</th><th class="num">Deductible left</th><th class="num">Reserve</th><th class="num">Paid</th><th class="num">Remaining</th><th>Status</th><th></th></tr></thead><tbody>' + c.exposures.map(function (e, i) {
       var et = IC.exposureTotals(c, e), acts = ''
       if (work && e.status === 'Open') acts = '<a class="gw-btn sm" id="ClaimFile-ExposuresLV-' + i + '-Reserve" data-nav="#/claim/' + c.id + '/reserve/' + e.n + '">Set Reserve</a> <a class="gw-btn sm" id="ClaimFile-ExposuresLV-' + i + '-Pay" data-nav="#/claim/' + c.id + '/payment/' + e.n + '">New Payment</a> ' + btn('exp-close', 'Close', 'sm', 'ClaimFile-ExposuresLV-' + i + '-Close').replace('data-act', 'data-n="' + e.n + '" data-act')
@@ -747,8 +754,9 @@
       var acts = p.status === 'Pending Approval' && sup ? btn('pay-approve', 'Approve', 'sm', 'ClaimFile-PaymentsLV-' + i + '-Approve').replace('data-act', 'data-id="' + p.id + '" data-act') + ' ' + btn('pay-reject', 'Reject', 'sm', 'ClaimFile-PaymentsLV-' + i + '-Reject').replace('data-act', 'data-id="' + p.id + '" data-act') : ''
       return '<tr><td>' + p.id + '</td><td>' + p.exp + '</td><td>' + esc(p.payee) + '</td><td>' + p.kind + '</td><td class="num">' + IC.money(p.gross) + '</td><td class="num">' + IC.money(p.ded) + '</td><td class="num">' + IC.money(p.net) + '</td><td>' + statusPill(p.status) + '</td><td>' + esc(p.by) + '</td><td>' + acts + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No payments.</div>', true)
+    if (XC) inner += XC.claimPanels(c)
     inner += panel('History', '<table class="gw-lv"><tbody>' + c.history.slice().reverse().map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    inner += notesPanel(c, 'claim:' + c.id)
+    inner += (X ? X.claimPanel(c) : '') + notesPanel(c, 'claim:' + c.id)
     if (!isClaimsUser()) inner = '<div class="gw-valres warn"><div class="hd">Read only</div><ul><li>Your role (' + esc(user.role) + ') can view claims but not change them.</li></ul></div>' + inner
     return page('claim', 'Claim ' + c.number, esc(IC.acctName(a)) + ' | ' + c.status, claimSide('') + sideLinks('This claim', [['Summary', '#/claim/' + c.id], ['Policy ' + pol.number, '#/policy/' + pol.id]], '#/claim/' + c.id), tb, inner)
   }
@@ -773,7 +781,7 @@
     if (!payForm) payForm = { payee: e.claimant, kind: 'Partial', gross: '' }
     var P = 'NewPayment-NewPaymentScreen-NewPaymentDV', et = IC.exposureTotals(c, e)
     var inner = panel('Exposure', '<dl class="kv"><dt>Type</dt><dd>' + e.type + ' - ' + e.cov + '</dd><dt>Reserve</dt><dd>' + IC.money(e.reserve) + '</dd><dt>Remaining reserve</dt><dd id="NewPayment-Remaining">' + IC.money(et.remaining) + '</dd><dt>Deductible left to apply</dt><dd id="NewPayment-DedLeft">' + IC.money(e.dedLeft) + '</dd></dl>') +
-      panel('Payment', fld('pay', 'Payee', 'payee', P, { req: 1 }) + fld('pay', 'Payment Type', 'kind', P, { req: 1, type: 'radio', options: ['Partial', 'Final'] }) + fld('pay', 'Gross Amount ($)', 'gross', P, { req: 1 }) +
+      panel('Payment', fld('pay', 'Payee', 'payee', P, { req: 1 }) + fld('pay', 'Payment Type', 'kind', P, { req: 1, type: 'radio', options: ['Partial', 'Final'] }) + fld('pay', 'Gross Amount ($)', 'gross', P, { req: 1 }) + (XC ? XC.payFields(c, e) : '') +
         '<p class="muted" style="margin-left:190px">Your payment authority: ' + IC.money(IC.CLAIM_LIMIT[user.role]) + '. A Final payment closes the exposure.</p>')
     if (payPreview) inner += panel('Payment Preview', '<dl class="kv"><dt>Gross</dt><dd>' + IC.money(payPreview.gross) + '</dd><dt>Deductible applied</dt><dd id="NewPayment-Ded">' + IC.money(-payPreview.ded) + '</dd><dt>Net payment</dt><dd id="NewPayment-Net" style="font-size:14px">' + IC.money(payPreview.net) + '</dd><dt>Routing</dt><dd id="NewPayment-Route">' + (payPreview.route === 'Paid' ? 'Paid immediately' : 'Sent to a Claims Supervisor for approval') + '</dd></dl>')
     return page('claim', 'New Payment - Exposure ' + e.n, c.number, claimSide(''), btn('pay-preview', 'Preview', '', 'NewPayment-Preview') + btn('pay-submit', 'Submit', 'primary', 'NewPayment-Submit') + btn('pay-cancel', 'Cancel', '', 'NewPayment-Cancel'), inner)
@@ -818,8 +826,8 @@
     var canReinstate = p.status === 'Canceled' && p.canceled && p.canceled.reason === 'Non-payment'
     var tb = '<span class="gw-menu' + (openMenu === 'bill' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-bill" id="BillingAccount-Actions">Actions &#9662;</button><div class="items" id="BillingAccount-Actions-menu">' +
       (clerk ? '<a data-nav="#/billing/' + p.id + '/pay" id="BillingAccount-Actions-Pay">Make Payment</a><a data-nav="#/billing/' + p.id + '/refund" id="BillingAccount-Actions-Refund">Issue Refund</a>' : '<a class="off">Make Payment</a><a class="off">Issue Refund</a>') +
-      (canReinstate ? (clerk ? '<a data-act="bill-reinstate" id="BillingAccount-Actions-Reinstate">Reinstate Policy</a>' : '<a class="off">Reinstate Policy</a>') : '') + '</div></span>'
-    var inner = ''
+      (canReinstate ? (clerk ? '<a data-act="bill-reinstate" id="BillingAccount-Actions-Reinstate">Reinstate Policy</a>' : '<a class="off">Reinstate Policy</a>') : '') + (XC ? XC.billMenu(p) : '') + '</div></span>'
+    var inner = XC ? XC.billBanner(p) : ''
     if (!clerk) inner += '<div class="gw-valres warn"><div class="hd">Read only</div><ul><li>Your role (' + esc(user.role) + ') can view billing but not change it.</li></ul></div>'
     if (p.pendingCancel) inner += '<div class="gw-valres warn" id="BillingAccount-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>Notice sent ' + IC.fmtDate(p.pendingCancel.notice) + '. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless ' + IC.money(v.past) + ' is paid.</li></ul></div>'
     inner += panel('Account Summary', '<div class="gw-cols"><dl class="kv"><dt>Policy</dt><dd><a data-nav="#/policy/' + p.id + '">' + p.number + '</a> ' + statusPill(p.status) + '</dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Payment plan</dt><dd id="BillingAccount-Plan">' + b.plan + '</dd><dt>Account state</dt><dd id="BillingAccount-State">' + statusPill(v.state) + '</dd><dt>Billing date</dt><dd>' + IC.fmtDate(asOf) + '</dd></dl>' +
@@ -837,9 +845,10 @@
       { label: 'Status', val: function (i) { return i.status }, html: function (i) { return statusPill(i.status) } }],
       v.invoices, { select: clerk, key: function (i) { return i.n }, canSelect: function (i) { return i.open }, rowId: function (i) { return 'BillingAccount-InvoicesLV-' + i.k }, toolbar: clerk ? btn('inv-pay-sel', 'Pay Selected', 'sm', 'BillingAccount-InvoicesLV-PaySelected') : '' }), true)
     inner += panel('Payments (' + b.payments.length + ')', b.payments.length ? '<table class="gw-lv" id="BillingAccount-PaymentsLV"><thead><tr><th>#</th><th>Received</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>' + b.payments.map(function (x, k) {
-      return '<tr><td>' + x.id + '</td><td>' + IC.fmtDate(x.date) + '</td><td>' + x.method + '</td><td>' + esc(x.ref) + '</td><td class="num">' + IC.money(x.amount) + '</td><td>' + statusPill(x.status) + (x.reason ? ' <span class="muted">' + esc(x.reason) + '</span>' : '') + '</td><td>' + esc(x.by) + '</td><td>' + (clerk && x.status === 'Applied' ? btn('bill-reverse', 'Reverse', 'sm', 'BillingAccount-PaymentsLV-' + k + '-Reverse').replace('data-act', 'data-id="' + x.id + '" data-act') : '') + '</td></tr>'
+      return '<tr><td>' + x.id + '</td><td>' + IC.fmtDate(x.date) + '</td><td>' + x.method + '</td><td>' + esc(x.ref) + '</td><td class="num">' + IC.money(x.amount) + '</td><td>' + statusPill(x.status) + (x.collections ? ' <span class="pill warn" title="Received while in collections">Collections</span>' : '') + (x.reason ?' <span class="muted">' + esc(x.reason) + '</span>' : '') + '</td><td>' + esc(x.by) + '</td><td>' + (clerk && x.status === 'Applied' ? btn('bill-reverse', 'Reverse', 'sm', 'BillingAccount-PaymentsLV-' + k + '-Reverse').replace('data-act', 'data-id="' + x.id + '" data-act') : '') + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No payments received.</div>', true)
     if (b.refunds.length) inner += panel('Refunds', '<table class="gw-lv"><thead><tr><th>#</th><th>Date</th><th>Method</th><th class="num">Amount</th><th>By</th></tr></thead><tbody>' + b.refunds.map(function (r) { return '<tr><td>' + r.id + '</td><td>' + IC.fmtDate(r.date) + '</td><td>' + r.method + '</td><td class="num">' + IC.money(r.amount) + '</td><td>' + esc(r.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    if (XC) inner += XC.billPanels(p, v)
     inner += panel('Account History', '<table class="gw-lv" id="BillingAccount-EventsLV"><tbody>' + b.events.slice().reverse().map(function (e) { return '<tr><td style="width:90px">' + IC.fmtDate(e.d) + '</td><td>' + esc(e.what) + '</td></tr>' }).join('') + '</tbody></table>', true)
     return page('billing', 'Billing - ' + p.number, esc(IC.acctName(a)) + ' | Billing date ' + IC.fmtDate(asOf), billSide(p.id), tb, inner)
   }
@@ -889,6 +898,7 @@
       else if (/^Cancel/.test(w)) docs.push({ type: 'Notice', name: 'Cancellation confirmation', t: x.t, text: w })
     })
     if (p.pendingCancel) docs.push({ type: 'Notice', name: 'Notice of cancellation', t: p.pendingCancel.sent || (h.length ? h[h.length - 1].t : new Date().toISOString()), text: 'This policy will be canceled on ' + IC.fmtDate(p.pendingCancel.date) + ' for non-payment unless the past-due amount is paid.' })
+    if (X) docs = docs.concat(X.docs(p))
     return docs
   }
   function documentsPanel(p) {
@@ -908,7 +918,7 @@
       if (user.role === 'Underwriter') IC.uwIssues(s).forEach(function (i) { if (i.requested && !i.approved) add('Approve underwriting issue', 'SUB-' + s.id + ': ' + i.msg, '#/submission/' + s.id + '/6', '') })
     })
     if (user.role === 'Producer' || user.role === 'Underwriter')
-      db.policies.forEach(function (p) { if (p.status === 'In Force' && !p.renewedBy && asOf < p.exp && IC.daysBetween(asOf, p.exp) <= 60) add('Renew policy', p.number + ' expires ' + IC.fmtDate(p.exp), '#/policy/' + p.id, p.exp) })
+      db.policies.forEach(function (p) { if (p.status === 'In Force' && !p.renewedBy && !p.nonRenew && asOf < p.exp && IC.daysBetween(asOf, p.exp) <= 60) add('Renew policy', p.number + ' expires ' + IC.fmtDate(p.exp), '#/policy/' + p.id, p.exp) })
     if (user.role === 'Claims Supervisor') db.claims.forEach(function (c) {
       c.payments.forEach(function (p) { if (p.status === 'Pending Approval') add('Approve payment', c.number + ': ' + IC.money(p.net) + ' to ' + p.payee, '#/claim/' + c.id, '') })
       if (c.escalated && c.status === 'Open') add('Review injury claim', c.number, '#/claim/' + c.id, '')
@@ -918,6 +928,7 @@
       if (v.state === 'Past Due') add('Collect past due', p.number + ': ' + IC.money(v.past) + ' past due', '#/billing/' + p.id, '')
       if (v.state === 'Pending Cancellation') add('Pending cancellation', p.number + ' cancels ' + IC.fmtDate(p.pendingCancel.date), '#/billing/' + p.id, p.pendingCancel.date)
     })
+    if (XC) XC.activities(user, add)
     return panel('My Activities (' + rows.length + ')', rows.length ? '<table class="gw-lv" id="DesktopActivitiesLV"><thead><tr><th>Activity</th><th>Subject</th><th>Due</th></tr></thead><tbody>' + rows.map(function (r, i) {
       return '<tr><td>' + esc(r.type) + '</td><td><a id="DesktopActivitiesLV-' + i + '-Subject" data-nav="' + r.href + '">' + esc(r.subject) + '</a></td><td>' + (r.due ? IC.fmtDate(r.due) : '') + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">You have no open activities.</div>', true)
@@ -949,7 +960,10 @@
     var h = (location.hash || '#/desktop').replace(/^#\//, '').split('/')
     var out
     try {
-      if (h[0] === 'desktop' || !h[0]) out = viewDesktop()
+      var xo = X ? X.route(h) : null // pages of the policy administration extension
+      if (xo == null && XC) xo = XC.route(h) // pages of the claims and billing extension
+      if (xo != null) out = xo
+      else if (h[0] === 'desktop' || !h[0]) out = viewDesktop()
       else if (h[0] === 'search') out = viewSearch()
       else if (h[0] === 'account') out = h[1] === 'new' ? viewNewAccount() : viewAccount(h[1])
       else if (h[0] === 'submission') out = viewSubmission(h[1], h[2])
@@ -974,6 +988,8 @@
     if (!/^#\/account\/new/.test(location.hash)) acctForm = null
     if (!/^#\/fnol/.test(location.hash)) fnol = null
     resForm = null; payForm = null; payPreview = null; bpay = null; bref = null; chgForm = null; noteForm = null
+    if (X) X.reset()
+    if (XC) XC.resetForms()
     if (!/\/cancel$/.test(location.hash)) { cancelForm = null; cancelPreview = null }
     lv = {}; window.scrollTo(0, 0); render()
   })
@@ -1014,6 +1030,7 @@
     var el = e.target.closest && e.target.closest('[data-act]')
     if (!el) { if (openMenu) { openMenu = ''; render() } return }
     var act = el.getAttribute('data-act'), sub = curSub
+    if (XC && XC.act(act, el)) return // claims and billing extension actions (also replaces Reopen Claim and guards Approve payment)
     switch (act) {
       case 'logout': IC.logout(); location.href = 'index.html'; return
       case 'quick-search': quickSearch(); return
@@ -1067,7 +1084,9 @@
       case 'bind-only': openMenu = ''; doBind(false); return
       case 'bind-issue': openMenu = ''; modal = { title: curSub.kind === 'Change' ? 'Issue Change' : curSub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy', body: curSub.kind === 'Change' ? 'Issue this policy change now? The premium change is billed immediately.' : 'Bind and issue this policy now? The policy goes In Force immediately.', okLabel: 'Issue', onOk: function () { doBind(true) } }; render(); return
       case 'issue-pol':
-        openMenu = ''; var ip = find(db.policies, location.hash.split('/')[2]); ip.status = 'In Force'; ip.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: user.name }); IC.save(); say('info', ['Policy ' + ip.number + ' is now In Force.']); render(); return
+        openMenu = ''; var ip = find(db.policies, location.hash.split('/')[2])
+        if (IC.issueCheck(ip).length) { say('err', IC.issueCheck(ip)); render(); return }
+        ip.status = 'In Force'; ip.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: user.name }); IC.save(); say('info', ['Policy ' + ip.number + ' is now In Force.']); render(); return
       case 'menu-bill': openMenu = openMenu === 'bill' ? '' : 'bill'; render(); return
       case 'bill-cancel': go('#/billing/' + location.hash.split('/')[2]); return
       case 'bill-pay-submit':
@@ -1192,8 +1211,26 @@
           say('info', ['Policy ' + pol.number + ' was canceled. Refund due: ' + IC.money(cancelPreview.refund) + '.']); go('#/policy/' + pol.id)
         } }
         render(); return
+      default:
+        if (X) X.click(act, el) // actions of the policy administration and reinsurance extension (ic-xui-policy.js)
     }
   })
+
+  // bridge to the claims and billing extension (ic-ext-claims-ui.js)
+  if (XC) {
+    XC.init({
+      user: user, db: function () { return db }, esc: esc, panel: panel, btn: btn, fld: fld, find: find, page: page, sideLinks: sideLinks, notFound: notFound, claimSide: claimSide, billSide: billSide,
+      say: say, go: go, render: render, markErrors: markErrors, closeMenu: function () { openMenu = '' }, form: function (name) { return rootObj(name) },
+    })
+  }
+
+  // bridge to the policy administration and reinsurance extension: helpers of this file, passed once
+  if (window.ICPolicyUI) {
+    X = window.ICPolicyUI({
+      user: function () { return user }, db: function () { return db }, esc: esc, panel: panel, btn: btn, fld: fld, find: find, page: page, sideLinks: sideLinks, statusPill: statusPill, notFound: notFound,
+      say: say, go: go, render: render, markErrors: markErrors, closeMenu: function () { openMenu = '' }, modal: function (m) { modal = m },
+    })
+  }
 
   render()
 })()

@@ -25,7 +25,7 @@
     <tr><td>Closure and reopening</td><td>A claim with all work done is closed; reopening is controlled.</td><td>Close Claim (CLS-1, CLS-2), Reopen (CLS-3).</td></tr>
     <tr><td>Activity and note</td><td>Work items and the audit trail of the claim.</td><td>Desktop activities, Notes panel.</td></tr>
   </table>
-  <p>A real claims suite also has recoveries, subrogation, salvage, assignment rules, service providers, fraud scoring and litigation. They are not in InsureCore; the ideas below (authority, state, money consistency) carry over to them.</p>
+  <p>A real claims suite also has recoveries, subrogation, salvage, service providers, fraud referral and litigation. InsureCore has a simplified version of each (sections 7 to 11 below, requirements 30 and 31); assignment rules and fraud scoring are not in it. The ideas (authority, state, money consistency) are the same everywhere.</p>
 
   <h2>2. The life of a claim</h2>
   <ol>
@@ -76,6 +76,22 @@
     <li>Assert the money relations (Total Paid plus Remaining and so on), not only the status text.</li>
     <li>Use two logins in one test for approval flows and switch users cleanly.</li>
   </ul>
+
+  <h2>7. Reopening a claim</h2>
+  <p>A closed claim is not final: a late invoice, hidden damage or a lawsuit can bring it back. <b>Actions &gt; Reopen Claim</b> (Claims Supervisor only) asks for a reason, an explanation, which exposure to reopen and an additional reserve. The reopened exposure starts with <i>reserve = paid + additional reserve</i>, so the money of the first life of the claim is not touched. A claim can be reopened twice. <b>Test:</b> every missing field, reserve 0, a reserve above $100,000, the third reopen, Adjuster and Producer (no menu entry), the history and the note, Remaining Reserve after the reopen. Requirements REO-1 to REO-4. Lab INS-1901.</p>
+
+  <h2>8. SIU: the fraud hold</h2>
+  <p>Special Investigation Units look at suspicious claims. In InsureCore an Adjuster <b>refers</b> a claim and the claim goes on hold: no new payment, no approval of a waiting payment and no closing until a Supervisor or the Administrator <b>decides</b>. <i>Cleared</i> releases the hold; <i>Confirmed</i> rejects the waiting payments and blocks payments for good. Four-eyes rule: the person who referred cannot decide. <b>Test:</b> every blocked action (also through the API), who can decide, the self-decision, the red flags on the referral screen (loss in the first 30 days), the flag in the claim list. Requirements SIU-1 to SIU-5. Lab INS-1902.</p>
+
+  <h2>9. Money coming back: subrogation and salvage</h2>
+  <p>After the insurer pays, it may recover money. <b>Subrogation</b> is the claim against the party who caused the loss (target amount, responsible party, status Open, In Recovery, Recovered, Closed). <b>Salvage</b> is the sale of what is left of a damaged thing. Both reduce the real cost: <b>net paid = paid - salvage - recoveries</b> and <b>net incurred = net paid + outstanding reserve</b>. <b>Test:</b> the target against the gross amount paid, a recovery above the outstanding target, the statuses after each recovery, closing for less than the target (Supervisor), salvage on a non-property exposure, salvage above what was paid, and the arithmetic of the Financials panel after each step. Requirements SUB-1 to SUB-5, SAL-1 to SAL-3. Labs INS-1903, INS-1904.</p>
+
+  <h2>10. Litigation</h2>
+  <p>When the insured is sued, the file gets a defense attorney, a case number and a <b>legal reserve</b> (an expense reserve, kept apart from the damage reserve). A claim in active litigation cannot be closed. A <b>settlement</b> up to $10,000 is approved at once; an Adjuster's request above it waits for the Supervisor. <b>Test:</b> the boundary $10,000.00 and $10,000.01, who may decide, the reserve authority of the legal reserve, the closing blocker, a rejected settlement (litigation stays active). Requirements LIT-1 to LIT-4. Lab INS-1905.</p>
+
+  <h2>11. Vendors, activities and search</h2>
+  <p>Repair shops, appraisers, attorneys and medical providers are <b>vendors</b>: assigned to the claim or to one exposure and used as the <b>payee</b> of a payment (a suspended vendor or one without a W-9 tax form cannot be paid). <b>Activities</b> are the to-do list: you create them, and the system also shows automatic ones (SIU decision, settlement approval, send the subrogation demand, sell the salvage) on the Desktop. The Claim Search filters on litigation, SIU and subrogation. <b>Test:</b> each vendor type on each exposure type, duplicates, the limit of five, the payment to each of the four repair shops, the due date rule, who completes an activity, the search combinations. Requirements VEN-1 to VEN-4, ACT-1 to ACT-3, SRC-1. Labs INS-1906 and INS-1907.</p>
+  <p class="muted">All of it is also in the REST API (see the comment at the top of <code>scripts/insurecore-claims-api.mjs</code>) and checked by <code>npm run check:claims</code>.</p>
 </div>
 </body>
 </html>

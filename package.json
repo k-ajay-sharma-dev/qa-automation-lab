@@ -10,7 +10,9 @@
     "check-content": "node scripts/check-content.mjs",
     "api": "node scripts/api-server.mjs",
     "api:insurecore": "node scripts/insurecore-api.mjs",
-    "check:lob": "node scripts/insurecore-lob-check.mjs"
+    "check:lob": "node scripts/insurecore-lob-check.mjs",
+    "check:claims": "node scripts/insurecore-claims-check.mjs",
+    "check:policy": "node scripts/insurecore-policy-check.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

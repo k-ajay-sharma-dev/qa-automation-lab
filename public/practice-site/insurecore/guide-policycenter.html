@@ -36,7 +36,21 @@
     <li><b>Renewal</b> within 60 days before the end: a new term with a 3% adjustment.</li>
     <li><b>Cancellation</b> at the customer's or the insurer's request, with a pro-rata refund and perhaps a short-rate penalty. Non-payment cancellation comes from billing.</li>
     <li><b>Reinstatement</b> within 30 days, with a recorded lapse in coverage.</li>
+    <li><b>Rescission, rewrite, non-renewal, audit, producer transfer</b> and <b>reinsurance</b>: see section 2A.</li>
   </ol>
+
+  <h2>2A. More transactions in the life of a policy</h2>
+  <p>A real policy system has more jobs than new business, change, renewal and cancellation. InsureCore has five of them in the <b>Actions</b> menu of the policy file, plus a reinsurance view. Each one is a business rule with a date, a role and a document, which is exactly what a tester attacks. Rules: <a href="requirements.html">requirements</a> sections 26 to 29.</p>
+  <table>
+    <tr><th>Transaction</th><th>What it means in a real policy system</th><th>In InsureCore</th><th>Test ideas</th></tr>
+    <tr><td>Rescind cancellation</td><td>The insurer or the insured takes a cancellation back <b>before it takes effect</b>: the policy simply continues and a notice is sent. After the effective date it is a reinstatement or a rewrite, not a rescission.</td><td>Actions &gt; Rescind Cancellation on a future-dated or pending non-payment cancellation. Last day = the day before the cancellation date. Carrier or non-payment cancellations need an Underwriter or Administrator. RSC-1 to RSC-4.</td><td>The day before, the day of and the day after the date; Producer versus Underwriter on a carrier cancellation; the Rescission notice document; billing after the rescission.</td></tr>
+    <tr><td>Rewrite</td><td>Writing a <b>new policy</b> to replace a canceled one: <b>Full Term</b> keeps the old dates, <b>New Term</b> starts a new term. Normally needs the old balance paid, a new rating and an underwriter's review, and gets a new policy number linked to the old one.</td><td>Actions &gt; Rewrite Full Term / Rewrite New Term. New policy Bound, re-rated, linked, Underwriting Review Pending until an Underwriter approves. RWR-1 to RWR-5.</td><td>Rewrite an In Force policy (refused); the balance rule; 30 days for a Full Term; a past date for a New Term; issue before the approval (refused); decline and rewrite again; the premium equals a fresh quote.</td></tr>
+    <tr><td>Non-renewal</td><td>The insurer decides <b>not to offer a renewal</b> and must send a notice a legal number of days before expiration. Coverage continues to the end of the term.</td><td>Actions &gt; Flag Non-Renewal with a reason and a Notice Date at least 60 days before expiration. Renewal Status shows Non-renewing, Renew Policy is refused, the flag can be withdrawn before the Notice Date. NRN-1 to NRN-5.</td><td>Exactly 60 days and 59 days; Renew Policy after the flag; undo the day before and on the Notice Date; the policy status stays In Force.</td></tr>
+    <tr><td>Premium audit</td><td>Some premiums (Workers' Compensation above all) are an <b>estimate on the payroll or sales</b> of the term. After expiration the insurer checks the actual figures and bills the difference or returns it.</td><td>Actions &gt; Start Audit on an expired Workers' Compensation policy (optional for General Liability sales classes): actual payroll per class, final premium by the same rating, an invoice or a credit, status Open then Complete. AUD-1 to AUD-5.</td><td>Start before the expiration (refused); a missing or negative amount; the minimum premium; additional versus return premium; completing twice; the billing account after each.</td></tr>
+    <tr><td>Producer transfer</td><td>The <b>agent or broker of record</b> changes (broker of record letter). Commission follows the producer code, so only a few roles may change it.</td><td>Actions &gt; Transfer Producer (Underwriter, Administrator) for one policy or for every policy of the account. PRD-1 to PRD-3.</td><td>Producer role refused; same code refused; account scope changes every policy; the next submission of the account starts with the new producer.</td></tr>
+    <tr><td>Reinsurance</td><td>The insurer <b>passes part of its premium and of its losses to reinsurers</b>: a quota share (a fixed percent), an excess of loss (the part of a claim above a retention) and, for a very large risk, a <b>facultative</b> cession for that one policy. <i>InsureCore's model is a training simplification, not actuarial practice.</i></td><td>Reinsurance panel on the policy, Reinsurance Recovery panel on the claim, Administration &gt; Reinsurance (treaties and report), Actions &gt; Facultative Cession with an Underwriter approval. RE-1 to RE-5.</td><td>Hand-calculate the ceded premium and a recovery; change the retention and watch the claim; a facultative cession below the threshold (refused); the order facultative, XoL, quota share; the report total equals the sum of its rows.</td></tr>
+  </table>
+  <p>Labs: group <b>Policy administration</b>, INS-1801 to INS-1812. Automated check: <code>npm run check:policy</code> against the REST API (<code>npm run api:insurecore</code> first). Manual script: <a href="walkthrough.html">walkthrough</a> Part 15B.</p>
 
   <h2>3. What a tester checks at each place</h2>
   <table>
@@ -49,7 +63,10 @@
     <tr><td>Change</td><td>Locked fields, proration, new invoice, a change on a cancelled policy refused.</td><td>CHG-1 to CHG-4</td><td>INS-201, INS-401, INS-502</td></tr>
     <tr><td>Renewal</td><td>60 day window, once only, 3% adjustment, new billing account.</td><td>REN-1 to REN-3</td><td>INS-202, INS-505</td></tr>
     <tr><td>Cancellation</td><td>Source and date rules, pro-rata, short-rate penalty, greyed actions afterwards.</td><td>CAN-1 to CAN-4</td><td>INS-203, INS-605, INS-1204</td></tr>
-    <tr><td>Documents</td><td>One document per event, correct type and content.</td><td>DOC-1</td><td>INS-1101</td></tr>
+    <tr><td>Documents</td><td>One document per event, correct type and content.</td><td>DOC-1, DOC-2</td><td>INS-1101</td></tr>
+    <tr><td>Rescission, rewrite, non-renewal</td><td>Date boundaries, roles, balance rule, status after each, greyed or refused actions.</td><td>RSC, RWR, NRN</td><td>INS-1801 to INS-1806</td></tr>
+    <tr><td>Premium audit and producer transfer</td><td>Expiration rule, actual amounts, additional or return premium, permissions.</td><td>AUD, PRD</td><td>INS-1807 to INS-1809</td></tr>
+    <tr><td>Reinsurance</td><td>Hand-calculated ceded premium and recovery, treaty change, facultative approval, report totals.</td><td>RE-1 to RE-5</td><td>INS-1810 to INS-1812</td></tr>
   </table>
 
   <h2>4. Things that are different in a real enterprise suite</h2>

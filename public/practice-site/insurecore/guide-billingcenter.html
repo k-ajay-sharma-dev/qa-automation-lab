@@ -27,7 +27,7 @@
     <tr><td>Reinstatement</td><td>Putting a cancelled policy back, with a recorded lapse.</td><td>Within 30 days and with the balance paid (DEL-5, DEL-6).</td></tr>
     <tr><td>Batch process</td><td>The nightly job that moves invoices and delinquency forward.</td><td>Run Billing Batch (Administration or Test Lab).</td></tr>
   </table>
-  <p>A real billing suite also has commission and producer statements, agency billing, direct bill versus agency bill, multi-currency, collateral, and many more workflows. Their ideas are the same: money in, money out, and a state machine driven by dates.</p>
+  <p>A real billing suite also has agency billing (the producer collects), multi-currency, collateral and many more workflows. InsureCore adds simplified producer commission, write-off, disbursement, collections and payment plan change (sections 7 to 11 below, requirements 32 and 33). The ideas are the same: money in, money out, and a state machine driven by dates.</p>
 
   <h2>2. The life of a billing account</h2>
   <ol>
@@ -78,6 +78,22 @@
     <li>Run the batch through <code>POST /billing/batch-runs</code> and assert the returned actions.</li>
     <li>Read amounts from the invoice list and compare the sum with the policy total in a helper.</li>
   </ul>
+
+  <h2>7. Write-off</h2>
+  <p>A small unpaid balance is cheaper to forgive than to chase. A write-off removes part of the <b>past-due</b> balance without a payment: the Billing Clerk may write off up to $50.00, the Administrator up to $500.00, and larger amounts go to collections. It needs a reason and is kept in the history. <b>Test:</b> $50.00 and $50.01 for the Clerk, $500.00 and $500.01 for the Administrator, more than the past-due balance, nothing past due, an account in collections, and that <i>Total Paid</i> does not change. Requirements WOF-1 to WOF-4. Lab INS-1908.</p>
+
+  <h2>8. Producer commission</h2>
+  <p>The producer (agent) who sold the policy is paid a percentage of the premium, <b>earned as the customer pays</b>. Rates depend on the product (Personal Auto 10%, Homeowners 12%, ..., requirements COM-1); the Direct Sales channel earns nothing. The <b>Commission Statement</b> panel shows one line per premium invoice: the share paid and the commission earned. When the policy is cancelled the commission on the unearned premium is taken back (a <i>chargeback</i>), never more than was earned. <b>Test:</b> commission after a partial payment, a reversal, a write-off, a Pay in Full policy, a policy change, a cancellation, and a policy of the Direct Sales producer; recompute by hand with the rate. Requirements COM-1 to COM-4. Lab INS-1909.</p>
+
+  <h2>9. Disbursement (a refund check)</h2>
+  <p>When the customer has a credit (an overpayment, a return premium after a cancellation or change), the insurer pays it back with a check or ACH transfer. Small amounts (up to $500.00) are issued at once; larger ones need the Administrator, and meanwhile the amount is <i>reserved</i> so it cannot be sent twice. An issued disbursement can be <b>voided</b> and the credit returns. <b>Test:</b> $4.99, $5.00, $500.00, $500.01, more than the available credit, approve and reject (reason), who can void and when, the credit after each step. Requirements DSB-1 to DSB-4. Lab INS-1910.</p>
+
+  <h2>10. Collections</h2>
+  <p>Money that stays unpaid long after a cancellation is handed to a <b>collection agency</b>. InsureCore allows it after 30 days and for at least $25.00. While the account is in collections, payments are <b>flagged</b> (the agency must be told) and write-offs are blocked; the Clerk can <b>recall</b> the account (Paid in full needs a zero balance). <b>Test:</b> day 29 and day 30, $24.99 and $25.00, the second referral, a payment after the referral, the recall reasons, and the Desktop activity. Requirements COL-1 to COL-4. Lab INS-1911.</p>
+
+  <h2>11. Changing the payment plan</h2>
+  <p>A customer on the Monthly plan may want Quarterly. The invoices already billed stay; the premium of the <b>unbilled</b> ones is spread again over the new plan, with the installment fee of that plan. The total premium must not change by a cent. The first change is free, the following ones cost $10.00. <b>Test:</b> the preview against the result, the sum of all invoices before and after, the fee on the second change, a past-due account, a policy with a notice of cancellation, a cancelled policy, the same plan. Requirements PLN-1 to PLN-3. Lab INS-1912.</p>
+  <p class="muted">All of it is also in the REST API (comment at the top of <code>scripts/insurecore-claims-api.mjs</code>) and checked by <code>npm run check:claims</code>.</p>
 </div>
 </body>
 </html>

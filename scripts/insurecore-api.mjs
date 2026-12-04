@@ -57,11 +57,34 @@
 //   POST   /claims/{number}/exposures/{n}/payments   { payee, type: "Partial"|"Final", grossAmount } -> 201 payment · 422
 //   POST   /claims/{number}/payments/{id}/decision   Supervisor · { approved: true|false } -> 200 claim
 //   POST   /claims/{number}/closure                  Adjuster or Supervisor -> 200 claim · 422 CANNOT_CLOSE
+//   Policy administration (requirements 26 to 28; the policy shows producer, renewalStatus, nonRenewal, rewriteOf, rewrittenAs, underwritingReview, audit, facultative)
+//   POST   /policies/{number}/cancellation-rescissions  Producer/Underwriter/Administrator · { reason } -> 200 policy · 409 NOT_RESCINDABLE (after the date) · 422
+//   POST   /policies/{number}/rewrites               Producer/Underwriter/Administrator · { type: "Full Term"|"New Term", effectiveDate? } -> 201 new policy (Bound, waits for review) · 422 CANNOT_REWRITE
+//   POST   /policies/{number}/rewrite-decision       (number of the NEW policy) Underwriter · { approved, reason? } -> 200 · 422 NOT_PENDING_REVIEW
+//   POST   /policies/{number}/non-renewals           Producer/Underwriter/Administrator · { reason, noticeDate, comment? } -> 201 policy · 422 (notice at least 60 days before expiration)
+//   DELETE /policies/{number}/non-renewals           withdraw before the notice date -> 200 policy · 422 CANNOT_WITHDRAW. Renewals of a non-renewing policy: 422 RENEWAL_NOT_ALLOWED
+//   POST   /policies/{number}/producer-transfers     Underwriter/Administrator · { producer: code or name, reason, scope?: "policy"|"account" } -> 200 { policiesChanged, policy }
+//   POST|GET|PUT /policies/{number}/audit            Underwriter/Administrator · POST starts (201), GET reads, PUT { actuals: [..] } saves a draft; only after expiration, WC or GL
+//   POST   /policies/{number}/audit/preview          { actuals: [one amount per audited class] } -> 200 final premium, difference, surcharge, total
+//   POST   /policies/{number}/audit/completion       { actuals } -> 200 { audit, billing } · 409 AUDIT_COMPLETE · 422 (additional premium = invoice, return premium = credit)
+//   Reinsurance (requirements 29, TRAINING SIMPLIFICATION)
+//   GET    /reinsurance/treaties   GET /reinsurance/report      Underwriter/Administrator · treaties per product, ceded premium and recoveries
+//   PUT    /reinsurance/treaties/{product}                   Administrator · { quotaSharePercent, retention, limit, xolRatePercent } (product URL encoded)
+//   GET    /policies/{number}/reinsurance   GET /claims/{number}/reinsurance      Underwriter/Administrator/Claims Supervisor
+//   POST   /policies/{number}/facultative-cessions   { exposure, percent, reinsurer } -> 201 (exposure above retention + limit) · POST .../decision Underwriter { approved, reason? }
+//   Claims and billing extension (requirements 30 to 33; full list in scripts/insurecore-claims-api.mjs; claims show netPaid, netIncurred, siu, litigation, subrogation, salvage, vendors, activities; billing shows commission, writeOffs, disbursements, collections, planChanges)
+//   GET /claims?litigation=&siu=&subrogation=   POST /claims/{number}/reopen (Supervisor)   POST .../siu-referral   POST .../siu-referral/decision (Supervisor or Administrator)
+//   POST /claims/{number}/subrogation | /subrogation/demand | /subrogation/recoveries | /subrogation/closure     POST .../salvage and .../salvage/{id}/sale
+//   POST /claims/{number}/litigation | /litigation/settlements | /litigation/settlements/decision | /litigation/dismissal     PUT .../litigation/legal-reserve
+//   GET /vendors   POST /claims/{number}/vendors (+ /{id}/release)   POST .../activities (+ /{id}/completion)   GET /activities   a payment can take  vendorAssignmentId  as vendor payee
+//   GET /commission-rates   GET /policies/{number}/commission   POST /policies/{number}/write-offs   GET|POST /policies/{number}/disbursements (+ /{id}/decision, /{id}/void)
+//   GET|POST /policies/{number}/collections (+ /recall)   POST /policies/{number}/payment-plan-quotes and /payment-plan-changes
 import { createServer } from 'node:http'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { registerClaimsApi } from './insurecore-claims-api.mjs' // claims and billing extension endpoints (requirements 30 to 33)
 
 const PORT = Number(process.env.PORT_INSURECORE) || 5182
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -71,7 +94,7 @@ const mem = new Map()
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) }
 // the line of business definitions (ic-lob-*.js, for example Homeowners) are loaded right after the core, like in app.html
 const icDir = join(root, 'public', 'practice-site', 'insurecore')
-const lobFiles = readdirSync(icDir).filter((f) => /^ic-lob-.*\.js$/.test(f)).sort()
+const lobFiles = readdirSync(icDir).filter((f) => /^ic-(lob|ext)-.*\.js$/.test(f) && !/-ui\.js$/.test(f)).sort() // ic-ext-*.js = extensions without DOM (policy administration, claims, ...); *-ui.js files are browser only
 const IC = new Function(readFileSync(join(icDir, 'ic-core.js'), 'utf8') + '\n' + lobFiles.map((f) => readFileSync(join(icDir, f), 'utf8')).join('\n') + '\n;return IC')()
 const tokens = new Map()
 function resetAll() {
@@ -238,20 +261,28 @@ function submissionView(s) {
 function invalidatePlan(s) { if (s.quote) { s.quote = null; s.status = 'Draft' } }
 
 function policyView(p) {
-  return { number: p.number, product: p.data.product, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, renewalOf: p.renewalOf ? db().policies.find((x) => x.id === p.renewalOf).number : null, renewedBy: p.renewedBy ? db().policies.find((x) => x.id === p.renewedBy).number : null, openJob: IC.openJob(p) ? IC.openJob(p).id : null, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
+  return { number: p.number, product: p.data.product, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, renewalOf: p.renewalOf ? db().policies.find((x) => x.id === p.renewalOf).number : null, renewedBy: p.renewedBy ? db().policies.find((x) => x.id === p.renewedBy).number : null, openJob: IC.openJob(p) ? IC.openJob(p).id : null, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse, ...policyAdminView(p) }
+}
+// policy administration fields (requirements sections 26 to 29)
+function policyAdminView(p) {
+  const other = (id) => (id ? db().policies.find((x) => x.id === id) : null)
+  return { producer: p.data.producer, renewalStatus: p.nonRenew ? 'Non-renewing' : 'Normal', nonRenewal: p.nonRenew ? { reason: p.nonRenew.reason, noticeDate: p.nonRenew.notice, flaggedBy: p.nonRenew.by } : null,
+    rewriteOf: other(p.rewriteOf)?.number || null, rewriteType: p.rewriteType || null, rewrittenAs: other(p.rewrittenAs)?.number || null, underwritingReview: p.uwReview ? p.uwReview.status : null,
+    audit: p.audit ? { status: p.audit.status, required: p.audit.required, rows: p.audit.rows.map((r) => ({ class: r.i + 1, name: r.label, base: r.base, estimated: r.estimated, actual: r.actual === '' ? null : Number(r.actual) })), result: p.audit.result } : null,
+    facultative: p.fac ? { status: p.fac.status, exposure: p.fac.exposure, percent: p.fac.pct, reinsurer: p.fac.reinsurer } : null }
 }
 function billingView(p) {
   const asOf = IC.billingDate(), v = IC.billingView(p, asOf)
   return { billingDate: asOf, plan: p.billing.plan, state: v.state, totals: { charges: v.total, paid: v.paid, balanceDue: v.due, pastDue: v.past, credit: v.credit, cancellationBalanceOwed: v.cancelOwed },
     invoices: v.invoices.map((i) => ({ number: i.n, type: i.type, description: i.label, billDate: i.billDate, dueDate: i.due, premium: i.premium, fee: i.fee, amount: i.amount, applied: i.applied, remaining: i.remaining, status: i.status })),
-    payments: p.billing.payments.map((x) => ({ id: x.id, receivedDate: x.date, method: x.method, reference: x.ref, amount: x.amount, status: x.status, reason: x.reason || undefined })), refunds: p.billing.refunds, events: p.billing.events }
+    payments: p.billing.payments.map((x) => ({ id: x.id, receivedDate: x.date, method: x.method, reference: x.ref, amount: x.amount, status: x.status, reason: x.reason || undefined })), refunds: p.billing.refunds, events: p.billing.events, ...(IC.CX ? IC.CX.billingView(p, asOf) : {}) }
 }
 function claimView(c) {
   const t = IC.claimTotals(c)
   return { number: c.number, status: c.status, product: c.product || 'Personal Auto', details: c.extra ? Object.fromEntries(c.extra.map((r) => [r[0], r[1]])) : undefined, policyNumber: db().policies.find((p) => p.id === c.pol).number, lossDate: c.lossDate, lossType: c.lossType, atFault: c.atFault, injuries: c.injuries, escalated: c.escalated,
     totals: { reserve: t.reserve, paid: t.paid, pending: t.pending, remaining: t.remaining },
     exposures: c.exposures.map((e) => ({ number: e.n, type: e.type, claimant: e.claimant, coverage: e.cov, deductible: e.ded, deductibleLeft: e.dedLeft, reserve: e.reserve, paid: e.paid, status: e.status })),
-    payments: c.payments.map((p) => ({ id: p.id, exposure: p.exp, payee: p.payee, type: p.kind, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, createdBy: p.by })) }
+    payments: c.payments.map((p) => ({ id: p.id, exposure: p.exp, payee: p.payee, type: p.kind, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, createdBy: p.by, vendorAssignmentId: p.vendorAssign || undefined })), ...(IC.CX ? IC.CX.claimView(c) : {}) }
 }
 
 // ---- routing
@@ -489,6 +520,127 @@ route('POST', '/billing/batch-runs', ({ req }) => {
   return { status: 200, body: { billingDate: asOf, actions: IC.runBatch(asOf, u.name) } }
 })
 
+// ---- policy administration (requirements 26 to 28) and reinsurance (29, a training simplification). Rules live in ic-ext-policy.js.
+const PA_ROLES = ['Producer', 'Underwriter', 'Administrator']
+const ADMIN_FIELD = { notice: 'noticeDate', eff: 'effectiveDate', pct: 'percent', qs: 'quotaSharePercent', ret: 'retention', lim: 'limit', xolRate: 'xolRatePercent' }
+function adminFail(errs, code) {
+  if (errs.some((x) => x.path)) return err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: x.path ? (/^a\d+$/.test(x.path) ? `actuals[${x.path.slice(1)}]` : ADMIN_FIELD[x.path] || x.path) : undefined, message: apiMsg(x.msg) })))
+  return err(422, code, apiMsg(errs[0].msg), errs.length > 1 ? errs.map((x) => ({ message: apiMsg(x.msg) })) : undefined)
+}
+const reinsPolicyView = (p) => { const r = IC.reinsPolicy(p); return { policy: p.number, product: p.data.product, active: r.active, treaty: { quotaSharePercent: r.treaty.qs, retention: r.treaty.ret, limit: r.treaty.lim, xolRatePercent: r.treaty.xolRate, facultativeThreshold: r.treaty.capacity }, premiumBase: r.base, cededQuotaShare: r.qs, cededExcessOfLoss: r.xol, facultativePercent: r.facPct, cededFacultative: r.fac, totalCeded: r.ceded, retainedPremium: r.retained, facultative: p.fac ? { status: p.fac.status, exposure: p.fac.exposure, percent: p.fac.pct, reinsurer: p.fac.reinsurer } : null } }
+const splitView = (s) => ({ grossLoss: s.gross, facultativeRecovery: s.fac, excessOfLossRecovery: s.xol, quotaShareRecovery: s.qs, totalRecovery: s.recovery, retainedLoss: s.retained })
+route('POST', '/policies/{n}/cancellation-rescissions', async ({ req, m }) => {
+  const u = auth(req, PA_ROLES), p = policyBy(m[1]), b = await readJson(req)
+  const e = IC.rescindCheck(p, str(b.reason), u.role)
+  if (e.length) throw e.some((x) => /took effect|no pending/.test(x.msg)) ? err(409, 'NOT_RESCINDABLE', apiMsg(e[0].msg)) : adminFail(e, 'CANNOT_RESCIND')
+  IC.rescind(p, b.reason, u.name)
+  return { status: 200, body: policyView(p) }
+})
+route('POST', '/policies/{n}/rewrites', async ({ req, m }) => {
+  const u = auth(req, PA_ROLES), p = policyBy(m[1]), b = await readJson(req)
+  const e = IC.rewriteCheck(p, str(b.type), isoToUi(b.effectiveDate || ''), u.role)
+  if (e.length) throw adminFail(e, 'CANNOT_REWRITE')
+  const np = IC.rewrite(p, b.type, isoToUi(b.effectiveDate || ''), u.name)
+  return { status: 201, body: policyView(np), headers: { Location: `/api/v1/policies/${np.number}` } }
+})
+route('POST', '/policies/{n}/rewrite-decision', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter']), np = policyBy(m[1]), b = await readJson(req)
+  if (typeof b.approved !== 'boolean') throw err(400, 'VALIDATION_FAILED', 'approved must be true or false', [{ field: 'approved', message: 'boolean required' }])
+  const e = IC.rewriteDecisionCheck(np, b.approved, b.reason, u.role)
+  if (e.length) throw adminFail(e, 'NOT_PENDING_REVIEW')
+  IC.rewriteDecide(np, b.approved, b.reason, u.name)
+  return { status: 200, body: policyView(np) }
+})
+route('POST', '/policies/{n}/non-renewals', async ({ req, m }) => {
+  const u = auth(req, PA_ROLES), p = policyBy(m[1]), b = await readJson(req)
+  const e = IC.nonRenewCheck(p, { reason: str(b.reason), notice: isoToUi(b.noticeDate || ''), comment: str(b.comment) }, u.role)
+  if (e.length) throw adminFail(e, 'CANNOT_NON_RENEW')
+  IC.nonRenew(p, { reason: b.reason, notice: isoToUi(b.noticeDate), comment: b.comment }, u.name)
+  return { status: 201, body: policyView(p) }
+})
+route('DELETE', '/policies/{n}/non-renewals', ({ req, m }) => {
+  const u = auth(req, PA_ROLES), p = policyBy(m[1]), e = IC.nonRenewUndoCheck(p, u.role)
+  if (e.length) throw adminFail(e, 'CANNOT_WITHDRAW')
+  IC.nonRenewUndo(p, u.name)
+  return { status: 200, body: policyView(p) }
+})
+route('POST', '/policies/{n}/producer-transfers', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter', 'Administrator']), p = policyBy(m[1]), b = await readJson(req)
+  const f = { producer: str(b.producer), reason: str(b.reason), scope: b.scope === 'account' ? IC.PRODUCER_SCOPES[1] : b.scope === undefined || b.scope === 'policy' ? IC.PRODUCER_SCOPES[0] : str(b.scope) }
+  const e = IC.producerTransferCheck(p, f, u.role)
+  if (e.length) throw adminFail(e.map((x) => (x.path === 'scope' ? { path: 'scope', msg: 'scope must be policy or account' } : x)), 'CANNOT_TRANSFER')
+  const n = IC.producerTransfer(p, f, u.name)
+  return { status: 200, body: { policiesChanged: n, policy: policyView(p) } }
+})
+const auditView = (p) => policyAdminView(p).audit
+function actualsOf(b) { if (!Array.isArray(b.actuals)) throw err(400, 'VALIDATION_FAILED', 'actuals must be an array with one amount per audited class, in order', [{ field: 'actuals', message: 'array required' }]); return b.actuals.map((x) => (x === null || x === undefined ? '' : String(x))) }
+route('POST', '/policies/{n}/audit', ({ req, m }) => {
+  const u = auth(req, ['Underwriter', 'Administrator']), p = policyBy(m[1]), e = IC.auditStartCheck(p, u.role)
+  if (e.length) throw adminFail(e, 'CANNOT_START_AUDIT')
+  IC.auditStart(p, u.name)
+  return { status: 201, body: auditView(p) }
+})
+route('GET', '/policies/{n}/audit', ({ req, m }) => { auth(req); const p = policyBy(m[1]); if (!p.audit) throw err(404, 'NO_AUDIT', 'No premium audit was started on this policy'); return { status: 200, body: auditView(p) } })
+route('PUT', '/policies/{n}/audit', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter', 'Administrator']), p = policyBy(m[1]), b = await readJson(req)
+  if (!p.audit) throw err(404, 'NO_AUDIT', 'No premium audit was started on this policy')
+  if (p.audit.status === 'Complete') throw err(409, 'AUDIT_COMPLETE', 'The premium audit is already complete')
+  IC.auditSave(p, actualsOf(b))
+  return { status: 200, body: auditView(p) }
+})
+route('POST', '/policies/{n}/audit/preview', async ({ req, m }) => {
+  auth(req, ['Underwriter', 'Administrator']); const p = policyBy(m[1]), b = await readJson(req)
+  if (!p.audit) throw err(404, 'NO_AUDIT', 'No premium audit was started on this policy')
+  const a = actualsOf(b), e = IC.auditValidate(p, a)
+  if (e.length) throw adminFail(e, 'VALIDATION_FAILED')
+  const c = IC.auditCalc(p, a)
+  return { status: 200, body: { estimatedPremium: c.estimated, finalPremium: c.final, difference: c.difference, surcharge: c.tax, total: c.total, type: c.kind } }
+})
+route('POST', '/policies/{n}/audit/completion', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter', 'Administrator']), p = policyBy(m[1]), b = await readJson(req), a = actualsOf(b)
+  const e = IC.auditCompleteCheck(p, a, u.role)
+  if (e.length) throw e.some((x) => /already complete/.test(x.msg)) ? err(409, 'AUDIT_COMPLETE', e[0].msg) : adminFail(e, 'CANNOT_COMPLETE_AUDIT')
+  IC.auditComplete(p, a, u.name)
+  return { status: 200, body: { audit: auditView(p), billing: billingView(p).totals } }
+})
+const RE_ROLES = ['Underwriter', 'Administrator']
+route('GET', '/reinsurance/treaties', ({ req }) => { auth(req, RE_ROLES); return { status: 200, body: { note: 'Training simplification: not actuarial practice', data: IC.reinsSetup().map((t) => ({ product: t.product, quotaSharePercent: t.qs, retention: t.ret, limit: t.lim, xolRatePercent: t.xolRate, facultativeThreshold: t.capacity })) } } })
+route('PUT', '/reinsurance/treaties/{product}', async ({ req, m }) => {
+  const u = auth(req, ['Administrator']), b = await readJson(req), product = decodeURIComponent(m[1])
+  if (!IC.LOBS[product]) throw err(404, 'PRODUCT_NOT_FOUND', `Product ${product} not found`)
+  const t = IC.reinsTreaty(product), f = { qs: b.quotaSharePercent ?? t.qs, ret: b.retention ?? t.ret, lim: b.limit ?? t.lim, xolRate: b.xolRatePercent ?? t.xolRate }
+  const e = IC.reinsSetupCheck(product, f, u.role)
+  if (e.length) throw adminFail(e, 'VALIDATION_FAILED')
+  IC.reinsSetupSave(product, f)
+  const n = IC.reinsTreaty(product)
+  return { status: 200, body: { product, quotaSharePercent: n.qs, retention: n.ret, limit: n.lim, xolRatePercent: n.xolRate, facultativeThreshold: n.capacity } }
+})
+route('GET', '/reinsurance/report', ({ req }) => {
+  auth(req, RE_ROLES); const r = IC.reinsReport()
+  return { status: 200, body: { note: 'Training simplification: not actuarial practice', products: r.products, claims: r.claims, totals: r.totals } }
+})
+route('GET', '/policies/{n}/reinsurance', ({ req, m }) => { auth(req, [...RE_ROLES, 'Claims Supervisor']); return { status: 200, body: reinsPolicyView(policyBy(m[1])) } })
+route('POST', '/policies/{n}/facultative-cessions', async ({ req, m }) => {
+  const u = auth(req, PA_ROLES), p = policyBy(m[1]), b = await readJson(req)
+  const f = { exposure: b.exposure === undefined ? '' : String(b.exposure), pct: b.percent === undefined ? '' : String(b.percent), reinsurer: str(b.reinsurer) }
+  const e = IC.facCheck(p, f, u.role)
+  if (e.length) throw adminFail(e, 'CANNOT_REQUEST_FACULTATIVE')
+  IC.facRequest(p, f, u.name)
+  return { status: 201, body: reinsPolicyView(p) }
+})
+route('POST', '/policies/{n}/facultative-cessions/decision', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter']), p = policyBy(m[1]), b = await readJson(req)
+  if (typeof b.approved !== 'boolean') throw err(400, 'VALIDATION_FAILED', 'approved must be true or false', [{ field: 'approved', message: 'boolean required' }])
+  const e = IC.facDecideCheck(p, b.approved, b.reason, u.role)
+  if (e.length) throw adminFail(e, 'NOT_PENDING')
+  IC.facDecide(p, b.approved, b.reason, u.name)
+  return { status: 200, body: reinsPolicyView(p) }
+})
+route('GET', '/claims/{n}/reinsurance', ({ req, m }) => {
+  auth(req, [...RE_ROLES, 'Claims Supervisor']); const c = claimBy(m[1]), r = IC.reinsClaim(c)
+  return { status: 200, body: { claim: c.number, policy: policyBy(db().policies.find((x) => x.id === c.pol).number).number, treaty: { quotaSharePercent: r.treaty.qs, retention: r.treaty.ret, limit: r.treaty.lim }, facultativePercent: r.facPct, onPaid: splitView(r.paid), onIncurred: splitView(r.incurred) } }
+})
+
 route('POST', '/claims', async ({ req }) => {
   const u = auth(req, ['Adjuster', 'Claims Supervisor'])
   const b = await readJson(req)
@@ -526,9 +678,9 @@ route('POST', '/claims/{n}/exposures/{x}/payments', async ({ req, m }) => {
   const u = auth(req, ['Adjuster', 'Claims Supervisor'])
   const c = claimBy(m[1]), e = exposureBy(c, m[2]), b = await readJson(req)
   if (c.status !== 'Open' || e.status !== 'Open') throw err(409, 'CLOSED', 'The claim or exposure is closed')
-  const f = { payee: str(b.payee), kind: str(b.type), gross: b.grossAmount === undefined ? '' : String(b.grossAmount) }
+  const f = { payee: str(b.payee), kind: str(b.type), gross: b.grossAmount === undefined ? '' : String(b.grossAmount), vendorAssign: str(b.vendorAssignmentId) } // vendorAssignmentId: vendor payee (see insurecore-claims-api.mjs)
   const errs = IC.validatePayment(c, e, f, u.role)
-  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: { payee: 'payee', kind: 'type', gross: 'grossAmount' }[x.path], message: x.msg })))
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: { payee: 'payee', kind: 'type', gross: 'grossAmount', vendorAssign: 'vendorAssignmentId' }[x.path], message: x.msg })))
   const p = IC.addPayment(c, e, f, u.role, u.name)
   return { status: 201, body: { id: p.id, exposure: p.exp, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, claim: claimView(c).totals } }
 })
@@ -538,6 +690,8 @@ route('POST', '/claims/{n}/payments/{id}/decision', async ({ req, m }) => {
   if (!p) throw err(404, 'PAYMENT_NOT_FOUND', `Payment ${m[2]} not found`)
   if (p.status !== 'Pending Approval') throw err(409, 'NOT_PENDING', `The payment is ${p.status}`)
   if (typeof b.approved !== 'boolean') throw err(400, 'VALIDATION_FAILED', 'approved must be true or false', [{ field: 'approved', message: 'boolean required' }])
+  const hold = b.approved && IC.CX ? IC.CX.approveBlock(c, p) : '' // open SIU referral or confirmed fraud
+  if (hold) throw err(422, 'SIU_HOLD', hold)
   IC.decidePayment(c, p, b.approved, u.name)
   return { status: 200, body: claimView(c) }
 })
@@ -551,6 +705,8 @@ route('POST', '/claims/{n}/closure', ({ req, m }) => {
   c.status = 'Closed'; c.history.push({ t: new Date().toISOString(), what: 'Claim closed', by: u.name }); IC.save()
   return { status: 200, body: claimView(c) }
 })
+
+registerClaimsApi({ route, auth, err, readJson, IC, db, claimBy, policyBy, isoToUi, str, claimView, billingView, policyView })
 
 async function handle(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
