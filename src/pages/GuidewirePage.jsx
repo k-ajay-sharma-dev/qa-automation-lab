@@ -45,8 +45,7 @@ function GuidewireLab() {
           <div className="site-note small">
             <strong style={{ display: "block" }}>Labs and test users</strong>
             <span className="muted">
-              Insurance Labs INS-101 to INS-304: new business, claims, billing, change, renewal, cancellation, underwriting, defect hunts and
-              testing technique. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123). The purple Test Lab button resets the
+              Over 60 lab tickets in groups: policy, claims, billing, life cycle, validation, edge cases, real work days, production support, defect hunts, REST API, test thinking and automation tasks. Open a group in the guide and start a ticket. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123). The purple Test Lab button resets the
               data, moves the billing date and switches seeded defects on.
             </span>
           </div>
