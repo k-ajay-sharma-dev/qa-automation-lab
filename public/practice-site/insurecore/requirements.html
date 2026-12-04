@@ -9,7 +9,7 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto, Homeowners (section 14) and the commercial and umbrella lines (sections 15 to 20: Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners, Personal Umbrella), releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p>Personal Auto, Homeowners (section 14) and the commercial and umbrella lines (sections 15 to 25: Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners, Personal Umbrella, Dwelling Fire / Landlord, Commercial Umbrella, Inland Marine, Professional Liability and Cyber), releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
   <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>bill1</code> (Billing Clerk), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
@@ -469,6 +469,169 @@
     <tr><td class="rid">UMB-CLM-2</td><td>One exposure: <b>Third-Party Bodily Injury</b> (Injuries Yes) or <b>Third-Party Property Damage</b> under Umbrella Liability, with the underlying limit as its deductible. A payment is reduced by the deductible left, so nothing is paid by the umbrella for a loss that stays at or under the underlying limit. A reserve cannot exceed the umbrella limit.</td></tr>
   </table>
   <div class="tip"><b>Worked example.</b> Underlying Auto 250,000, claim with Underlying Policy Involved Auto: exposure deductible 250,000.00. A Supervisor sets a reserve of 90,000.00 and pays a Partial of gross 270,000.00: deductible 250,000.00, net <b>20,000.00</b>, status Paid (net up to 25,000.00 is within the Supervisor's authority). The next gross payment has no deductible.</div>
+
+  <h2>21. Dwelling Fire / Landlord (DF)</h2>
+  <p>A rented house, the building only (no contents of the owner), with the fair rental value and the landlord's liability. Policy numbers start with DF. Wizard steps 3 to 5 are <b>Dwelling</b> (Location and Dwelling panels), <b>Occupancy</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Sold dwelling, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>21.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">DF-VAL-1</td><td>Qualification: the owner lives in the dwelling as the primary residence; property insurance on the dwelling cancelled or non-renewed in the last 3 years. Both must be answered.</td></tr>
+    <tr><td class="rid">DF-VAL-2</td><td><b>Location</b> (prefilled from the account): address, city, ZIP 5 digits. <b>Dwelling</b>: Year Built 1850 to next year; Construction Frame, Masonry or Superior; Square Feet 300 to 20,000; Roof Age 0 to 60; Replacement Cost 1 to 10,000,000; Fire Protection Class 1 to 10.</td></tr>
+    <tr><td class="rid">DF-VAL-3</td><td><b>Occupancy</b>: Occupancy Type Tenant occupied, Short-term rental or Vacant; Number of Rented Units 1 to 4 (default 1); Monthly Rent 0 to 100,000 (default 0) and greater than 0 for Tenant occupied (<i>Occupancy: Monthly Rent must be greater than 0 for a Tenant occupied dwelling.</i>); Months Vacant in the Last 12 from 0 to 12 (default 0) and at least 1 for a Vacant dwelling.</td></tr>
+    <tr><td class="rid">DF-VAL-4</td><td><b>Coverages</b>: Coverage A follows the replacement cost rounded to the nearest 1,000 until edited, and must be 80% to 125% of it. Fair Rental Value is read-only, 20% of A. Landlord Liability None, 100000 or 300000 (default 100000); All-Peril Deductible 500, 1000 or 2500 (default 1000).</td></tr>
+  </table>
+  <h3>21.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">DF-RAT-1</td><td><b>Base rate</b> per $1,000 of Coverage A for 12 months by state: CA 3.60, TX 6.50, NY 4.20, FL 9.50, IL 4.60, WA 3.20, other states 5.00.</td></tr>
+    <tr><td class="rid">DF-RAT-2</td><td><b>Factors</b>. Construction: Frame 1.20, Masonry 1.00, Superior 0.90. Roof age: up to 10 years 0.95, 11 to 20 1.00, over 20 1.20. Protection class: 1 to 3 0.90, 4 to 6 1.00, 7 to 8 1.15, 9 to 10 1.30. Occupancy: Tenant occupied 1.25, Short-term rental 1.60, Vacant 1.80. Units: 1.00 + 0.10 for each unit after the first. Deductible: 500 1.10, 1000 1.00, 2500 0.90. Term factor 1 or 0.5.</td></tr>
+    <tr><td class="rid">DF-RAT-3</td><td><b>Dwelling premium</b> = (A / 1,000) x base rate x all factors, rounded to cents. <b>Landlord liability</b> is a flat price: 100000 is 85.00, 300000 is 140.00, None has no line (times the term factor).</td></tr>
+    <tr><td class="rid">DF-RAT-4</td><td><b>Minimum premium</b> 250.00 for 12 months (125.00 for 6) on the sum of both parts; a lower sum is raised with a <i>Minimum premium adjustment</i> line. Then fee 25.00, surcharge 2.5% and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Texas, Masonry, roof 8 years, protection class 5, Tenant occupied, 1 unit, replacement cost 200,000 (A 200,000), deductible 1000, liability 100000, 12 months: 200 x 6.50 = 1,300.00; x 1.00 (Masonry) x 0.95 (roof) x 1.00 (class 5) x 1.25 (tenant) x 1.00 (unit) x 1.00 (deductible) = <b>1,543.75</b>. Landlord liability <b>85.00</b>. Premium 1,628.75, fee 25.00, surcharge 40.72 (40.71875 rounded), <b>Total Cost $1,694.47</b>. Minimum premium: replacement cost 30,000 and liability None gives 231.56, raised by 18.44 to 250.00.</div>
+  <h3>21.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">DF-UWR-1</td><td><b>Block Quote</b> (U-DF1): Vacant and Months Vacant above 6 (6 is allowed). (U-DF2): fire protection class 10. (U-DF3): Year Built before 1900. (Q-ownerOcc): the owner lives in the dwelling (answer Yes; use Homeowners).</td></tr>
+    <tr><td class="rid">DF-UWR-2</td><td><b>Block Bind</b> (U-DF4): Short-term rental. (U-DF5): Coverage A above 750,000 (exactly 750,000 is allowed). (Q-cancelled): answer Yes.</td></tr>
+  </table>
+  <h3>21.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">DF-CLM-1</td><td>Loss Type Fire, Vandalism, Wind/Hail or Liability. The first three offer <i>Loss of rent also claimed</i>. Liability needs Injuries and Third Party Name, and is refused when Landlord Liability is None (<i>The policy has no Landlord Liability coverage.</i>). A Liability claim with injuries is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">DF-CLM-2</td><td>Property losses create <b>Dwelling Damage</b> (Coverage A, the all-peril deductible, once) and optionally <b>Loss of Rent</b> (Fair Rental Value, no deductible). Liability creates <b>Third-Party Bodily Injury</b> or <b>Third-Party Property Damage</b> under Landlord Liability, no deductible.</td></tr>
+    <tr><td class="rid">DF-CLM-3</td><td><b>Reserve limit</b>: a reserve cannot exceed Coverage A (Dwelling Damage), 20% of A (Loss of Rent) or the liability limit: <i>The reserve exceeds the limit of the policy for this exposure (Coverage A - Dwelling: $200,000.00).</i></td></tr>
+  </table>
+
+  <h2>22. Commercial Umbrella (CU)</h2>
+  <p>Extra liability of 1, 2, 5 or 10 million for a business above its underlying general liability, commercial auto and employers liability policies. Policy numbers start with CU. Wizard steps 3 to 5 are <b>Business</b>, <b>Underlying Policies</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. The claim model is the simple one of section 20.4. Cancellation reasons: Insured request, Underlying policy lapsed, Business closed, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>22.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CU-VAL-1</td><td>Qualification: any underlying or umbrella policy cancelled or non-renewed in the last 3 years; a liability claim of more than $100,000 in the last 3 years. Both must be answered.</td></tr>
+    <tr><td class="rid">CU-VAL-2</td><td><b>Business</b>: Legal Name (prefilled); Industry Office or professional, Retail, Restaurant, Manufacturing, Contractor or Transportation; Annual Revenue 1 to 1,000,000,000; Number of Employees 1 to 99,999; Years in Business 0 to 200.</td></tr>
+    <tr><td class="rid">CU-VAL-3</td><td><b>Underlying Policies</b>: 1 to 5. Policy Type General Liability, Commercial Auto or Employers Liability; Carrier; Policy Number 4 to 20 letters, digits or dashes; Each Occurrence Limit a whole dollar amount greater than 0.</td></tr>
+    <tr><td class="rid">CU-VAL-4</td><td><b>Coverages</b>: Umbrella Liability Limit 1000000, 2000000, 5000000 or 10000000 (default 1000000).</td></tr>
+  </table>
+  <h3>22.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CU-RAT-1</td><td><b>Base premium</b> for 12 months by limit: 1M 600.00, 2M 1,000.00, 5M 2,200.00, 10M 3,450.00.</td></tr>
+    <tr><td class="rid">CU-RAT-2</td><td><b>Industry factor</b>: Office or professional 0.80, Retail 1.00, Restaurant 1.20, Manufacturing 1.40, Contractor 1.80, Transportation 2.00. <b>Revenue factor</b>: up to 1,000,000 0.90; up to 10,000,000 1.00; up to 50,000,000 1.20; above 1.50.</td></tr>
+    <tr><td class="rid">CU-RAT-3</td><td><b>Premium</b> = base x industry x revenue x term factor (1 or 0.5), one line, rounded to cents. <b>Minimum premium</b> 500.00 (250.00 for 6 months) with a <i>Minimum premium adjustment</i> line. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Manufacturing, revenue 12,000,000, limit 2,000,000, 12 months: 1,000.00 x 1.40 x 1.20 = <b>1,680.00</b>. Fee 25.00, surcharge 42.00, <b>Total Cost $1,747.00</b>. Minimum premium: Office or professional, revenue 500,000, limit 1,000,000 gives 600.00 x 0.80 x 0.90 = 432.00, raised by 68.00 to 500.00 (Total Cost $537.50).</div>
+  <h3>22.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CU-UWR-1</td><td><b>Block Quote</b> (U-CU1-u1, u2, ...): an underlying General Liability or Commercial Auto policy with a limit below 1,000,000, or Employers Liability below 500,000 (the minimum itself is allowed). One issue per underlying policy.</td></tr>
+    <tr><td class="rid">CU-UWR-2</td><td><b>Block Quote</b> (U-CU2): no underlying General Liability policy in the list.</td></tr>
+    <tr><td class="rid">CU-UWR-3</td><td><b>Block Bind</b> (U-CU3): Annual Revenue above 100,000,000. (U-CU4): Contractor or Transportation with an umbrella limit of 5,000,000 or more. (U-CU5): Years in Business below 1. (Q-cancelled, Q-claims3): answer Yes.</td></tr>
+  </table>
+  <h3>22.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CU-CLM-1</td><td>Loss Type Bodily Injury or Property Damage. Underlying Policy Involved (General Liability, Commercial Auto or Employers Liability) must exist on the policy (<i>The policy has no underlying Commercial Auto policy.</i>); Third Party Name is required. Every umbrella claim is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">CU-CLM-2</td><td>One exposure, <b>Third-Party Bodily Injury</b> or <b>Third-Party Property Damage</b> under Umbrella Liability. Its deductible is the highest limit of that underlying type on the policy, so a payment is reduced until the underlying limit is used up. A reserve cannot exceed the umbrella limit.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Underlying General Liability 1,000,000, Bodily Injury claim with General Liability involved: deductible 1,000,000.00. A Supervisor reserves 90,000.00 and pays a Partial of gross 1,020,000.00: deductible 1,000,000.00, net <b>20,000.00</b>, Paid.</div>
+
+  <h2>23. Inland Marine (IM)</h2>
+  <p>Movable property insured item by item on a schedule: each item has a value, a class and a location of use. Policy numbers start with IM. Wizard steps 3 to 5 are <b>Insured</b>, <b>Scheduled Items</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Sold the equipment, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>23.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">IM-VAL-1</td><td>Qualification: a theft or damage loss of more than $10,000 in the last 3 years; any item used on or in the water or in an aircraft. Both must be answered.</td></tr>
+    <tr><td class="rid">IM-VAL-2</td><td><b>Insured</b>: Legal Name (prefilled); Type of Business Contractor, Photographer or media, Jeweler, Farm or landscaping or Other; Years in Business 0 to 200; Where the Property Is Stored Locked building, Locked vehicle or Open or unsecured (default Locked building).</td></tr>
+    <tr><td class="rid">IM-VAL-3</td><td><b>Scheduled Items</b>: 1 to 20. Description; Serial Number 3 to 30 letters, digits or dashes and unique in the schedule, not case sensitive (<i>Item 2: Serial Number is the same as Item 1.</i>); Item Class Contractors equipment, Cameras and media, Musical instruments, Jewelry and watches or Computers and electronics; Scheduled Value 100 to 500,000; Location of Use Fixed location, Job sites, In transit or Away from premises (default Fixed location).</td></tr>
+    <tr><td class="rid">IM-VAL-4</td><td><b>Coverages</b>: Valuation Actual Cash Value or Replacement Cost (default Actual Cash Value); Deductible per Loss 100, 250, 500 or 1000 (default 250); optional Rented or Borrowed Equipment (flat 150.00 for 12 months).</td></tr>
+  </table>
+  <h3>23.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">IM-RAT-1</td><td><b>Rate per $100</b> of value by class: Contractors equipment 1.80, Cameras and media 1.10, Musical instruments 0.90, Jewelry and watches 2.50, Computers and electronics 1.40. <b>Location factor</b>: Fixed location 0.80, Job sites 1.00, In transit 1.30, Away from premises 1.50.</td></tr>
+    <tr><td class="rid">IM-RAT-2</td><td><b>Policy factors</b>: Storage Locked building 1.00, Locked vehicle 1.20, Open or unsecured 1.50; Valuation Actual Cash Value 1.00, Replacement Cost 1.15; Deductible 100 1.15, 250 1.00, 500 0.92, 1000 0.85; Term factor 1 or 0.5.</td></tr>
+    <tr><td class="rid">IM-RAT-3</td><td><b>Premium of an item</b> = (value / 100) x class rate x location x storage x valuation x deductible x term, rounded to cents. One quote line per item. Rented or Borrowed Equipment is one flat line.</td></tr>
+    <tr><td class="rid">IM-RAT-4</td><td><b>Minimum premium</b> 150.00 for 12 months (75.00 for 6) on the sum of the lines, with a <i>Minimum premium adjustment</i> line. Then fee, surcharge and total as in section 14.2. The Rating Basis shows the total scheduled value.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Locked building, Actual Cash Value, deductible 250, 12 months. Item 1 Laser level set, Contractors equipment, 25,000, Job sites: 250 x 1.80 x 1.00 = <b>450.00</b>. Item 2 Camera kit, Cameras and media, 8,000, Away from premises: 80 x 1.10 x 1.50 = <b>132.00</b>. Premium 582.00, fee 25.00, surcharge 14.55, <b>Total Cost $621.55</b>. A single Guitar (Musical instruments, 1,000, Fixed location): 10 x 0.90 x 0.80 = 7.20, raised by 142.80 to the minimum 150.00. The same schedule with Locked vehicle storage gives 698.40.</div>
+  <h3>23.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">IM-UWR-1</td><td><b>Block Quote</b> (U-IM1-i1, i2, ...): an item with a value above 250,000 (250,000 is allowed). One issue per item. (Q-water): answer Yes.</td></tr>
+    <tr><td class="rid">IM-UWR-2</td><td><b>Block Bind</b> (U-IM2): total scheduled value above 1,000,000. (U-IM3): storage Open or unsecured. (U-IM4-i1, ...): a Jewelry and watches item above 25,000 with the location In transit or Away from premises. (Q-loss3): answer Yes.</td></tr>
+  </table>
+  <h3>23.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">IM-CLM-1</td><td>Loss Type Theft, Accidental Damage or Damage in Transit. Scheduled Item Affected (1 to 20) is required and cannot be higher than the number of items (<i>Scheduled Item Affected must be between 1 and 2 (the policy has 2 items).</i>). Theft needs a Police Report Number of 4 to 20 letters, digits or dashes. A Theft claim is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">IM-CLM-2</td><td>One exposure under Scheduled Property with the deductible per loss: <b>Theft of Item</b>, <b>Item Damage</b> or <b>Item Damage in Transit</b>. Its reserve cannot exceed the <b>scheduled value of the item</b> of the claim: <i>The reserve exceeds the limit of the policy for this exposure (Scheduled Property: $25,000.00).</i></td></tr>
+  </table>
+
+  <h2>24. Professional Liability / E&amp;O (PL)</h2>
+  <p>Claims made against a professional firm for an error in its services. The policy is <b>claims made</b>: it covers a claim made during the policy period for an error on or after the <b>retroactive date</b>. Policy numbers start with PL. Wizard steps 3 to 5 are <b>Firm</b>, <b>Claims History</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Firm closed, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>24.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">PL-VAL-1</td><td>Qualification: the firm knows of an error or circumstance that could lead to a claim; professional liability insurance cancelled or non-renewed in the last 3 years. Both must be answered.</td></tr>
+    <tr><td class="rid">PL-VAL-2</td><td><b>Firm</b>: Legal Name (prefilled); Profession Class from the list below; Annual Revenue 1 to 1,000,000,000; Number of Professionals 1 to 9,999; Years in Business 0 to 200; Retroactive Date MM/DD/YYYY, a real date and not after the policy effective date (<i>Firm: Retroactive Date cannot be after the policy effective date.</i>).<br>Rate per $1,000 of revenue (limit 1,000,000, deductible 5,000): Accountant 1.20; Consultant 1.50; Real estate agent 1.00; Architect or engineer 2.20; IT services 2.80; Attorney 3.40; Medical practice 6.00 (excluded).</td></tr>
+    <tr><td class="rid">PL-VAL-3</td><td><b>Claims History</b>: Claims in the Last 5 Years 0 to 20 (default 0); Largest Claim Paid 0 to 100,000,000 (default 0) and 0 when there are no claims (<i>Claims History: Largest Claim Paid must be 0 when there are no claims.</i>); Prior Professional Liability Coverage Yes or No (default Yes).</td></tr>
+    <tr><td class="rid">PL-VAL-4</td><td><b>Coverages</b>: Limit per Claim and Aggregate 500000, 1000000 or 2000000 (default 1000000); Deductible per Claim 2500, 5000 or 10000 (default 5000); optional Extended Reporting Period (flat 300.00 for 12 months).</td></tr>
+  </table>
+  <h3>24.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">PL-RAT-1</td><td><b>Limit factor</b>: 500000 0.80, 1000000 1.00, 2000000 1.45. <b>Deductible factor</b>: 2500 1.10, 5000 1.00, 10000 0.90. <b>Claims history factor</b>: 0 claims 1.00, 1 claim 1.25, 2 claims 1.60 (3 or more is not eligible, see PL-UWR-1). <b>Term factor</b> 1 or 0.5.</td></tr>
+    <tr><td class="rid">PL-RAT-2</td><td><b>Retroactive date factor</b> from the full years between the retroactive date and the effective date: 0 years 0.90, 1 to 5 years 1.00, 6 or more years 1.10 (more years of prior acts, more exposure).</td></tr>
+    <tr><td class="rid">PL-RAT-3</td><td><b>Premium</b> = (revenue / 1,000) x class rate x limit x deductible x claims history x retroactive date x term, one line, rounded to cents. The Extended Reporting Period is a flat line. <b>Minimum premium</b> 750.00 (375.00 for 6 months) with a <i>Minimum premium adjustment</i> line. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Consultant, revenue 800,000, limit 2,000,000, deductible 10,000, 1 claim in the last 5 years, retroactive date 3 years before the effective date, 12 months: 800 x 1.50 = 1,200.00; x 1.45 = 1,740.00; x 0.90 = 1,566.00; x 1.25 = <b>1,957.50</b> (retroactive factor 1.00). Fee 25.00, surcharge 48.94 (48.9375 rounded), <b>Total Cost $2,031.44</b>. The same firm with a retroactive date of today: factor 0.90, premium 1,761.75; 8 years back: factor 1.10, premium 2,153.25; with the Extended Reporting Period: 2,257.50. Minimum premium: Real estate agent, revenue 100,000, limit 500,000, deductible 5,000, no claims gives 80.00, raised by 670.00 to 750.00.</div>
+  <h3>24.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">PL-UWR-1</td><td><b>Block Quote</b> (U-PL1): Profession Class Medical practice. (U-PL2): 3 or more claims in the last 5 years (2 is allowed). (Q-known): known circumstances (answer Yes).</td></tr>
+    <tr><td class="rid">PL-UWR-2</td><td><b>Block Bind</b> (U-PL3): Largest Claim Paid above 250,000. (U-PL4): Annual Revenue above 25,000,000. (U-PL5): the retroactive date is more than 10 full years before the effective date (exactly 10 is allowed). (Q-cancelled): answer Yes.</td></tr>
+  </table>
+  <h3>24.4 Claims (claims made)</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">PL-CLM-1</td><td>Loss Type Error or Omission, Breach of Contract or Negligent Advice. The Loss Date is the date the claim is made. Date of the Alleged Error (MM/DD/YYYY), Claimant Name and Form of the Claim (Demand letter or Lawsuit filed) are required. The alleged error must be <b>on or after the retroactive date</b> (<i>The alleged error (MM/DD/YYYY) is before the retroactive date (MM/DD/YYYY). The claim is not covered.</i>) and not after the Loss Date. A lawsuit is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">PL-CLM-2</td><td>Exposures: <b>Indemnity</b> under Professional Liability with the deductible per claim (taken once, from the first payment), and for a Lawsuit filed also <b>Defense Costs</b> without deductible. A reserve cannot exceed the limit; for Defense Costs it cannot exceed 25% of the limit.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Limit 2,000,000, deductible 10,000, Lawsuit filed: two exposures. A Supervisor reserves 20,000.00 on the Indemnity and pays a Partial of gross 11,000.00: deductible 10,000.00, net <b>1,000.00</b>. A reserve of 500,001.00 on the Defense Costs is refused with both the authority message and the limit message (25% of 2,000,000 is 500,000.00); a Supervisor (authority 100,000) cannot see the limit message alone because the cap is higher than the authority.</div>
+
+  <h2>25. Cyber (CY)</h2>
+  <p>Breach response, ransomware, business interruption, funds transfer fraud and cyber liability. Policy numbers start with CY. Wizard steps 3 to 5 are <b>Business</b>, <b>Security Controls</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Business closed, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>25.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CY-VAL-1</td><td>Qualification: a ransomware or data breach incident in the last 3 years; payment cards accepted without PCI DSS compliance. Both must be answered.</td></tr>
+    <tr><td class="rid">CY-VAL-2</td><td><b>Business</b>: Legal Name (prefilled); Industry Retail or e-commerce, Healthcare, Professional services, Manufacturing, Financial services, Education or Technology; Annual Revenue 1 to 1,000,000,000; Number of Employees 1 to 99,999; Personal Records Held 0 to 100,000,000.</td></tr>
+    <tr><td class="rid">CY-VAL-3</td><td><b>Security Controls</b> (all required): Multi-Factor Authentication All users, Admins only or None; Data Backups Offline and tested, Online only or None; EDR, Staff Security Training at Least Yearly and Sensitive Data Encrypted at Rest, each Yes or No.</td></tr>
+    <tr><td class="rid">CY-VAL-4</td><td><b>Coverages</b>: Cyber Limit (aggregate) 250000, 500000, 1000000 or 2000000 (default 500000); Deductible per Event 5000, 10000 or 25000 (default 10000); optional Social Engineering Fraud (flat 400.00 for 12 months).</td></tr>
+  </table>
+  <h3>25.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CY-RAT-1</td><td><b>Base premium</b> for 12 months by limit: 250000 600.00, 500000 950.00, 1000000 1,500.00, 2000000 2,400.00. <b>Revenue factor</b>: up to 1,000,000 0.80; up to 10,000,000 1.00; up to 50,000,000 1.30; above 1.70. <b>Records factor</b>: up to 10,000 1.00; up to 100,000 1.15; up to 1,000,000 1.40; above 1.80.</td></tr>
+    <tr><td class="rid">CY-RAT-2</td><td><b>Industry factor</b>: Retail or e-commerce 1.20, Healthcare 1.50, Professional services 1.00, Manufacturing 0.95, Financial services 1.45, Education 1.15, Technology 1.10. <b>Deductible factor</b>: 5000 1.10, 10000 1.00, 25000 0.90.</td></tr>
+    <tr><td class="rid">CY-RAT-3</td><td><b>Security score</b> (0 to 10) = MFA (All users 3, Admins only 1, None 0) + backups (Offline and tested 3, Online only 1, None 0) + EDR Yes 2 + training Yes 1 + encryption Yes 1. <b>Security factor</b>: score 9 to 10 0.80, 7 to 8 0.90, 4 to 6 1.00, 2 to 3 1.25, 0 to 1 1.60.</td></tr>
+    <tr><td class="rid">CY-RAT-4</td><td><b>Premium</b> = base x revenue x records x industry x security x deductible x term (1 or 0.5), one line, rounded to cents; Social Engineering Fraud is a flat line. <b>Minimum premium</b> 500.00 (250.00 for 6 months) with a <i>Minimum premium adjustment</i> line. Then fee, surcharge and total as in section 14.2. The Rating Basis shows the score and the factor.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Professional services, revenue 8,000,000, 50,000 records, limit 1,000,000, deductible 10,000, MFA All users, backups Offline and tested, EDR Yes, training Yes, encryption No, 12 months: score 3 + 3 + 2 + 1 + 0 = 9, security factor 0.80. 1,500.00 x 1.00 (revenue) x 1.15 (records) x 1.00 (industry) x 0.80 x 1.00 = <b>1,380.00</b>. Fee 25.00, surcharge 34.50, <b>Total Cost $1,439.50</b>. With MFA None, backups Online only and no other control (score 1, factor 1.60) the premium is 2,760.00. Minimum premium: Manufacturing, revenue 500,000, 1,000 records, limit 250,000, deductible 25,000 and the controls above gives 328.32, raised by 171.68 to 500.00.</div>
+  <h3>25.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CY-UWR-1</td><td><b>Block Quote</b> (U-CY1): Multi-Factor Authentication None <b>and</b> Data Backups None (one of the two is not enough). (Q-pci): answer Yes.</td></tr>
+    <tr><td class="rid">CY-UWR-2</td><td><b>Block Bind</b> (U-CY2): Personal Records Held above 1,000,000 (exactly 1,000,000 is allowed). (U-CY3): Annual Revenue above 50,000,000. (U-CY4): Healthcare or Financial services with EDR No. (Q-incident): answer Yes.</td></tr>
+  </table>
+  <h3>25.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CY-CLM-1</td><td>Loss Type Data Breach, Ransomware, Business Interruption or Funds Transfer Fraud. Data Breach needs Records Affected (1 to 100,000,000) and offers <i>Third-party liability claim also made</i>; Ransomware offers <i>Business income also lost</i>; Business Interruption needs Days of Downtime (1 to 365). Funds Transfer Fraud is refused when Social Engineering Fraud is not on the policy (<i>The policy has no Social Engineering Fraud coverage.</i>). A Ransomware claim, or a Data Breach with more than 10,000 records affected, is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">CY-CLM-2</td><td>Exposures (claimant = the insured): Data Breach creates <b>Breach Response Costs</b> (and <b>Third-Party Liability</b>); Ransomware creates <b>Cyber Extortion</b> (and <b>Business Income Loss</b>); Business Interruption creates <b>Business Income Loss</b>; Funds Transfer Fraud creates <b>Funds Transfer Loss</b>. The deductible per event is on the first exposure only.</td></tr>
+    <tr><td class="rid">CY-CLM-3</td><td><b>Aggregate limit</b>: a reserve on any exposure cannot exceed the Cyber Limit (the aggregate across exposures is not tracked): <i>The reserve exceeds the limit of the policy for this exposure (Cyber Extortion: $1,000,000.00).</i></td></tr>
+  </table>
 
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>

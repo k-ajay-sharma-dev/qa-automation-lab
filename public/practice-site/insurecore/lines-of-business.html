@@ -11,24 +11,24 @@
   <h1>Lines of business for testers</h1>
   <p><a href="guides.html">All guides</a> &nbsp;|&nbsp; <a href="guide-policycenter.html">Policy guide</a> &nbsp;|&nbsp; <a href="guide-claimcenter.html">Claims guide</a> &nbsp;|&nbsp; <a href="guide-billingcenter.html">Billing guide</a> &nbsp;|&nbsp; <a href="index.html">Open the application</a></p>
   <p>A <b>line of business</b> (LOB) is a kind of insurance sold as one product. The policy, claims and billing systems are the same for every line; what changes is <b>what is insured</b> (the risk object), <b>what the customer is asked</b>, <b>how the price is made</b>, <b>which rules stop a risk</b> and <b>which losses are paid</b>. A tester who knows these five things can learn any line in a day.</p>
-  <p>The status column says what you can practise in InsureCore now. <b>Implemented</b> means a full path in the application: quote, bind, change, cancel, bill and claim. <b>Concept</b> means the line is explained here, with test ideas, but cannot be sold in the application yet. Homeowners, Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners and Personal Umbrella are all Implemented and are chosen on the Offerings step.</p>
+  <p>The status column says what you can practise in InsureCore now. <b>Implemented</b> means a full path in the application: quote, bind, change, cancel, bill and claim. <b>Concept</b> means the line is explained here, with test ideas, but cannot be sold in the application yet. All thirteen lines in the table are Implemented (Personal Auto and twelve more) and are chosen on the Offerings step: Homeowners, Dwelling Fire / Landlord, Personal Umbrella, Commercial Property, General Liability, Businessowners, Commercial Auto, Workers' Compensation, Commercial Umbrella, Inland Marine, Professional Liability and Cyber.</p>
 
   <h2>1. At a glance</h2>
   <table>
     <tr><th>Line</th><th>Insured</th><th>Typical risk object</th><th>Rating drivers</th><th>Typical claim</th><th>InsureCore</th></tr>
     <tr><td><b>Personal Auto</b></td><td>Private cars and their drivers</td><td>Driver, vehicle</td><td>State, driver age and record, vehicle age, mileage, use, options</td><td>Collision, glass, theft, liability</td><td>Implemented</td></tr>
     <tr><td><b>Homeowners (HO-3)</b></td><td>A house and what is in it</td><td>Dwelling, location</td><td>Replacement cost, construction, roof age, fire protection, deductible</td><td>Fire, water damage, theft, wind and hail, liability</td><td id="ho">Available in the app (Offerings step); rules in requirements section 14</td></tr>
-    <tr><td><b>Dwelling fire / landlord</b></td><td>A rented house, buildings only</td><td>Dwelling, occupancy</td><td>As Homeowners, plus tenant occupancy</td><td>Fire, vandalism, loss of rent</td><td>Concept</td></tr>
+    <tr><td><b>Dwelling fire / landlord</b></td><td>A rented house, buildings only</td><td>Dwelling, occupancy</td><td>As Homeowners, plus tenant occupancy</td><td>Fire, vandalism, loss of rent</td><td><b>Implemented</b> (Offerings step: Dwelling Fire; rules in requirements section 21)</td></tr>
     <tr><td><b>Personal Umbrella</b></td><td>Extra liability above home and auto</td><td>Underlying policies</td><td>Limit, number of drivers, homes, vehicles, prior losses</td><td>A large liability claim</td><td><b>Implemented</b> (Offerings step; rules in requirements section 20)</td></tr>
     <tr><td><b>Commercial Property</b></td><td>Buildings and contents of a business</td><td>Location, building</td><td>Construction, occupancy, protection, limits, deductible</td><td>Fire, theft, business interruption</td><td><b>Implemented</b> (Offerings step; rules in requirements section 15)</td></tr>
     <tr><td><b>General Liability</b></td><td>A business's liability to others</td><td>Class code, location</td><td>Class, sales or payroll, limits</td><td>Slip and fall, product injury</td><td><b>Implemented</b> (Offerings step; rules in requirements section 16)</td></tr>
     <tr><td><b>Businessowners (BOP)</b></td><td>Small business bundle: property plus liability</td><td>Location, building, class</td><td>Both of the above in one quote</td><td>Fire, theft, liability</td><td><b>Implemented</b> (Offerings step; rules in requirements section 19)</td></tr>
     <tr><td><b>Commercial Auto</b></td><td>Business vehicles and drivers</td><td>Vehicle, driver, radius</td><td>Vehicle class, radius, garaging, drivers, fleet size</td><td>Collision, liability, cargo</td><td><b>Implemented</b> (Offerings step; rules in requirements section 18)</td></tr>
     <tr><td><b>Workers' Compensation</b></td><td>Employees injured at work</td><td>Class code, payroll</td><td>Class rate per $100 of payroll, experience modifier, state</td><td>Medical, lost wages</td><td><b>Implemented</b> (Offerings step; rules in requirements section 17)</td></tr>
-    <tr><td><b>Commercial Umbrella</b></td><td>Extra liability for a business</td><td>Underlying policies</td><td>Limit, industry, underlying limits</td><td>A large liability claim</td><td>Concept</td></tr>
-    <tr><td><b>Inland Marine</b></td><td>Movable property: equipment, jewellery, contractors' tools</td><td>Scheduled items</td><td>Item value, class, location of use</td><td>Theft, damage in transit</td><td>Concept</td></tr>
-    <tr><td><b>Professional liability (E&amp;O)</b></td><td>Errors in professional services</td><td>Profession, revenue</td><td>Profession class, revenue, claims history</td><td>An error claim</td><td>Concept</td></tr>
-    <tr><td><b>Cyber</b></td><td>Data breach and business interruption from cyber events</td><td>Company data and controls</td><td>Revenue, records held, security controls</td><td>Breach response, ransom</td><td>Concept</td></tr>
+    <tr><td><b>Commercial Umbrella</b></td><td>Extra liability for a business</td><td>Underlying policies</td><td>Limit, industry, underlying limits</td><td>A large liability claim</td><td><b>Implemented</b> (Offerings step; rules in requirements section 22)</td></tr>
+    <tr><td><b>Inland Marine</b></td><td>Movable property: equipment, jewellery, contractors' tools</td><td>Scheduled items</td><td>Item value, class, location of use</td><td>Theft, damage in transit</td><td><b>Implemented</b> (Offerings step; rules in requirements section 23)</td></tr>
+    <tr><td><b>Professional liability (E&amp;O)</b></td><td>Errors in professional services</td><td>Profession, revenue</td><td>Profession class, revenue, claims history</td><td>An error claim</td><td><b>Implemented</b> (Offerings step; rules in requirements section 24)</td></tr>
+    <tr><td><b>Cyber</b></td><td>Data breach and business interruption from cyber events</td><td>Company data and controls</td><td>Revenue, records held, security controls</td><td>Breach response, ransom</td><td><b>Implemented</b> (Offerings step; rules in requirements section 25)</td></tr>
   </table>
 
   <h2>2. Homeowners (HO-3)</h2>
@@ -72,8 +72,29 @@
   </ul>
   <h3>Umbrella (personal and commercial)</h3>
   <ul>
-    <li><b>Implemented in InsureCore</b> (requirements section 20): The Personal Umbrella is built: underlying policies, the minimum underlying limits (auto 250,000, homeowners 300,000) and youthful drivers. A claim pays only above the underlying limit (modelled as a deductible). The commercial umbrella stays a concept.</li>
+    <li><b>Implemented in InsureCore</b> (requirements section 20): The Personal Umbrella is built: underlying policies, the minimum underlying limits (auto 250,000, homeowners 300,000) and youthful drivers. A claim pays only above the underlying limit (modelled as a deductible).</li>
+    <li><b>Commercial Umbrella, implemented</b> (requirements section 22): limit 1, 2, 5 or 10 million, base premium by limit times an industry factor and a revenue factor, a $500 minimum premium. The underlying General Liability and Auto limits must be at least 1,000,000 and a General Liability policy must be in the list. Same claim model as the personal umbrella.</li>
     <li>Sits above underlying policies. The rule that matters: the underlying limits must be at least the required minimum, otherwise the umbrella is refused.</li>
+  </ul>
+  <h3>Dwelling Fire / Landlord</h3>
+  <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 21): a rented house, buildings only. Rate per $1,000 of Coverage A by state, factors for construction, roof, protection class, occupancy (tenant, short-term rental, vacant) and units, a flat landlord liability, a $250 minimum premium. Claims: Fire, Vandalism, Wind/Hail (with optional loss of rent) and Liability.</li>
+    <li>Differences from Homeowners: no personal property cover for the owner, the occupancy decides the price, and an owner-occupied or long-vacant house is refused. Test the vacancy boundary (6 months), the units factor and a liability claim on a policy with liability None.</li>
+  </ul>
+  <h3>Inland Marine</h3>
+  <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 23): a schedule of 1 to 20 items, each with a serial number, class, value and location of use. Rate per $100 of value by class, factors for the location, storage, valuation and deductible, a $150 minimum premium. Claims: Theft, Accidental Damage, Damage in Transit; the reserve cannot exceed the value of the scheduled item.</li>
+    <li>The risk is the <b>item</b>, not a building: test duplicate serial numbers, the 250,000 single item limit, jewelry in transit and a claim on an item number that is not on the schedule.</li>
+  </ul>
+  <h3>Professional Liability (E&amp;O)</h3>
+  <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 24): rate per $1,000 of revenue by profession class, factors for the limit, deductible, claims history and the retroactive date, a $750 minimum premium. Claims are <b>claims made</b>: the alleged error must be on or after the retroactive date. A lawsuit adds a Defense Costs exposure.</li>
+    <li>Test the retroactive date boundaries (the day before and the day itself), 0, 1, 2 and 3 claims in the history, the excluded Medical practice class and the 25% cap on defense costs.</li>
+  </ul>
+  <h3>Cyber</h3>
+  <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 25): base premium by limit times factors for revenue, records held, industry, security and deductible. The <b>security score</b> comes from five controls (MFA, backups, EDR, training, encryption). A business with neither MFA nor backups is refused. Claims: Data Breach, Ransomware, Business Interruption and Funds Transfer Fraud (only with Social Engineering Fraud on the policy).</li>
+    <li>Test each control one at a time and the score bands (9, 7, 4, 2), 10,000 and 1,000,000 records, and a claim of a type the policy does not cover.</li>
   </ul>
   <h3>Businessowners (BOP)</h3>
   <ul>

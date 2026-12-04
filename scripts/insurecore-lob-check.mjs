@@ -1,4 +1,4 @@
-// InsureCore lifecycle regression check: runs the whole life of a policy for each of the 8 lines of business against the REST API
+// InsureCore lifecycle regression check: runs the whole life of a policy for each of the 13 lines of business against the REST API
 // and prints a PASS / FAIL table per product and step. Zero dependencies (Node 18+, fetch).
 //
 //   1. start the API first:   npm run api:insurecore        (http://localhost:5182/api/v1)
@@ -42,8 +42,10 @@ function expect(cond, msg) { if (!cond) throw new Error(msg) }
 const eq = (a, b, what) => expect(a === b, `${what}: expected ${b}, got ${a}`)
 const eqMoney = (a, b, what, tol) => expect(typeof a === 'number' && near(a, b, tol), `${what}: expected ${b}, got ${a}`)
 
-// ---- the 8 products with the data of the worked examples (requirements.html sections 14 to 20)
+// ---- the 13 products with the data of the worked examples (requirements.html sections 14 to 25)
 const yearsAgo = (y, md) => `${new Date().getFullYear() - y}-${md}`
+const yearsBack = (y) => { const d = new Date(); d.setFullYear(d.getFullYear() - y); return d } // today minus whole years (Professional Liability dates)
+const usDate = (d) => `${pad(d.getMonth() + 1)}/${pad(d.getDate())}/${d.getFullYear()}`
 const SPEC = [
   {
     product: 'Personal Auto', code: 'PA', acct: { type: 'Person', firstName: 'Paula', lastName: 'Lobcheck', dateOfBirth: '1985-03-14' }, state: 'TX', expect: { total: 517, premium: 480 },
@@ -115,6 +117,54 @@ const SPEC = [
     change: { risk: { exposure: { vehicles: '3' } } },
     revert: { risk: { exposure: { vehicles: '2' } } },
     claim: { lossType: 'Liability', underlyingPolicyType: 'Auto', injuries: 'Yes', thirdPartyName: 'Sam Smith', location: 'Highway 35 near Austin' }, cap: 1000000,
+  },
+  // ---- the 5 lines of requirements sections 21 to 25
+  {
+    product: 'Dwelling Fire', code: 'DF', acct: { type: 'Person', firstName: 'Dora', lastName: 'Lobcheck', dateOfBirth: '1972-09-09' }, state: 'TX', expect: { total: 1694.47, premium: 1628.75 },
+    data: { qualification: { ownerOcc: 'No', cancelled: 'No' },
+      risk: { dwelling: { yearBuilt: '1995', construction: 'Masonry', sqft: '1800', roofAge: '8', replacementCost: '200000', protectionClass: '5' }, occupancy: { type: 'Tenant occupied', units: '1', rent: '1800', vacantMonths: '0' } },
+      coverages: { liab: '100000', ded: '1000' } },
+    change: { coverages: { liab: '300000' } },
+    revert: { coverages: { liab: '100000' } },
+    claim: { lossType: 'Fire', includeLossOfRent: true }, cap: 200000, multi: 2,
+  },
+  {
+    product: 'Commercial Umbrella', code: 'CU', acct: { type: 'Company', companyName: 'Lobcheck Metalworks Inc' }, state: 'TX', expect: { total: 1747, premium: 1680 },
+    data: { qualification: { cancelled: 'No', claims3: 'No' },
+      risk: { business: { industry: 'Manufacturing', revenue: '12000000', employees: '85', years: '12' },
+        underlying: [{ policyType: 'General Liability', carrier: 'Acme Mutual', policyNumber: 'GL-1001', liabilityLimit: '1000000' }, { policyType: 'Commercial Auto', carrier: 'Acme Mutual', policyNumber: 'CA-2002', liabilityLimit: '1000000' }] },
+      coverages: { limit: '2000000' } },
+    change: { coverages: { limit: '5000000' } },
+    revert: { coverages: { limit: '2000000' } },
+    claim: { lossType: 'Bodily Injury', underlyingPolicyType: 'General Liability', thirdPartyName: 'Sam Smith' }, cap: 2000000,
+  },
+  {
+    product: 'Inland Marine', code: 'IM', acct: { type: 'Company', companyName: 'Lobcheck Builders LLC' }, state: 'TX', expect: { total: 621.55, premium: 582 },
+    data: { qualification: { loss3: 'No', water: 'No' },
+      risk: { insured: { businessType: 'Contractor', years: '9', storage: 'Locked building' },
+        items: [{ description: 'Laser level set', serial: 'LL-100234', itemClass: 'Contractors equipment', value: '25000', location: 'Job sites' }, { description: 'Camera kit', serial: 'CK-884412', itemClass: 'Cameras and media', value: '8000', location: 'Away from premises' }] },
+      coverages: { valuation: 'Actual Cash Value', ded: '250' } },
+    change: { coverages: { valuation: 'Replacement Cost' } },
+    revert: { coverages: { valuation: 'Actual Cash Value' } },
+    claim: { lossType: 'Theft', itemNumber: 1, policeReportNumber: 'PR-123456' }, cap: 25000,
+  },
+  {
+    product: 'Professional Liability', code: 'PL', acct: { type: 'Company', companyName: 'Lobcheck Consulting LLC' }, state: 'TX', expect: { total: 2031.44, premium: 1957.5 },
+    data: { qualification: { known: 'No', cancelled: 'No' },
+      risk: { firm: { profession: 'Consultant', revenue: '800000', professionals: '6', years: '7', retroDate: usDate(yearsBack(3)) }, history: { claims5: '1', largest: '20000', priorCover: 'Yes' } },
+      coverages: { limit: '2000000', ded: '10000' } },
+    change: { coverages: { ded: '2500' } },
+    revert: { coverages: { ded: '10000' } },
+    claim: { lossType: 'Error or Omission', allegedErrorDate: usDate(yearsBack(1)), thirdPartyName: 'Client Corp', claimForm: 'Lawsuit filed' }, cap: 2000000, multi: 2,
+  },
+  {
+    product: 'Cyber', code: 'CY', acct: { type: 'Company', companyName: 'Lobcheck Software Ltd' }, state: 'TX', expect: { total: 1439.5, premium: 1380 },
+    data: { qualification: { incident: 'No', pci: 'No' },
+      risk: { business: { industry: 'Professional services', revenue: '8000000', employees: '40', records: '50000' }, controls: { mfa: 'All users', backups: 'Offline and tested', edr: 'Yes', training: 'Yes', encryption: 'No' } },
+      coverages: { limit: '1000000', ded: '10000' } },
+    change: { coverages: { ded: '5000' } },
+    revert: { coverages: { ded: '10000' } },
+    claim: { lossType: 'Ransomware', includeBusinessIncome: true }, cap: 1000000, multi: 2,
   },
 ]
 const STEPS = ['account', 'submission', 'quote', 'term6', 'bind', 'billing', 'payment', 'reversal', 'change', 'change-return', 'claim', 'renewal', 'cancel-quote', 'cancel']
