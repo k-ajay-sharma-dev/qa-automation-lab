@@ -47,7 +47,7 @@
   function fld(root, label, path, prefix, o) {
     o = o || {}
     var v = getPath(rootObj(root), path); if (v == null) v = ''
-    var id = prefix + '-' + path.replace(/\./g, '-')
+    var id = o.id || (prefix + '-' + path.replace(/\./g, '-'))
     var bind = ' data-root="' + root + '" data-bind="' + path + '"' + (o.refresh ? ' data-refresh="1"' : '')
     var input
     if (o.type === 'select') {
@@ -178,7 +178,7 @@
       { label: 'Account', val: function (s) { return IC.acctName(find(db.accounts, s.acct)) }, html: function (s) { var a = find(db.accounts, s.acct); return '<a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a>' } },
       { label: 'Product', val: function (s) { return s.data.product + (s.kind || '') }, html: function (s) { return esc(s.data.product) + (s.kind ? ' <span class="muted">(' + s.kind + ')</span>' : '') } },
       { label: 'Status', val: function (s) { return s.status }, html: function (s) { return statusPill(s.status) } },
-      { label: 'Step', val: function (s) { return s.maxStep }, html: function (s) { return IC.STEPS[Math.min(s.maxStep, 8)] } }],
+      { label: 'Step', val: function (s) { return s.maxStep }, html: function (s) { return IC.stepNames(s)[Math.min(s.maxStep, 8)] } }],
       subs, { select: true, key: function (s) { return s.id }, pageSize: 8, toolbar: btn('sub-withdraw-sel', 'Withdraw Selected', 'sm', 'DesktopSubmissions-Withdraw') }) : '<div class="empty">You have no open submissions. Use Account &gt; New Account to start.</div>', true)
     inner += claimsDesktop() + billingDesktop()
     inner += panel('Recent Policies', policyTable(db.policies.slice().reverse().slice(0, 6), 'DesktopPoliciesLV'), true)
@@ -301,9 +301,9 @@
 
   function roIf(c, o) { return c ? Object.assign({}, o, { type: 'ro' }) : o }
   function jobFirst(sub) { return sub.kind ? 2 : 0 }
-  function jobName(sub) { return sub.kind === 'Change' ? 'Policy Change' : sub.kind === 'Renewal' ? 'Renewal' : 'Personal Auto Submission' }
+  function jobName(sub) { return sub.kind === 'Change' ? 'Policy Change' : sub.kind === 'Renewal' ? 'Renewal' : sub.data.product + ' Submission' }
   function sideSteps(sub) {
-    return '<h4>' + (sub.kind ? jobName(sub) : 'Personal Auto') + '</h4>' + IC.STEPS.map(function (n, i) {
+    return '<h4>' + (sub.kind ? jobName(sub) : sub.data.product) + '</h4>' + IC.stepNames(sub).map(function (n, i) {
       if (i < jobFirst(sub)) return ''
       var reach = i <= sub.maxStep && (i < 7 || sub.quote)
       var cls = 'step ' + (i === curStep ? 'active ' : '') + (reach ? 'ok' : 'locked')
@@ -324,7 +324,7 @@
         (sub.kind === 'Change' ? '' : '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a>') + '<a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">' + (sub.kind === 'Change' ? 'Issue Change' : sub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy') + '</a></div></span>' + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
     }
     var meta = (sub.kind ? sub.kind + ' ' : '') + 'SUB-' + sub.id + ' &nbsp;|&nbsp; ' + esc(IC.acctName(curAcct)) + ' &nbsp;|&nbsp; ' + statusPill(sub.status)
-    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.STEPS[curStep], meta, sideSteps(sub), tb, wizardStep(sub)) + worksheetHtml(sub)
+    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.stepNames(sub)[curStep], meta, sideSteps(sub), tb, wizardStep(sub)) + worksheetHtml(sub)
   }
 
   function worksheetHtml(sub) {
@@ -351,12 +351,16 @@
       case 0: {
         var P = 'SubmissionWizard-OfferingScreen'
         return panel('Offerings', '<table class="gw-lv" id="' + P + '-OfferingLV"><thead><tr><th></th><th>Product</th><th>Description</th></tr></thead><tbody>' +
-          '<tr class="sel"><td><input type="radio" checked id="' + P + '-OfferingLV-0-select"></td><td>Personal Auto</td><td>Private passenger vehicles, up to 4 drivers and 4 vehicles</td></tr>' +
-          '<tr><td><input type="radio" disabled></td><td class="muted">Homeowners</td><td class="muted">Not available in this training environment</td></tr></tbody></table>', true) +
+          Object.keys(IC.LOBS).map(function (n, i) {
+            var on = d.product === n
+            return '<tr class="' + (on ? 'sel' : '') + '"><td><input type="radio" name="' + P + '-OfferingLV" value="' + esc(n) + '" data-root="sub" data-bind="product" data-refresh="1"' + (on ? ' checked' : '') + ' id="' + P + '-OfferingLV-' + i + '-select"></td><td>' + esc(n) + '</td><td>' + esc(IC.LOBS[n].blurb) + '</td></tr>'
+          }).join('') + '</tbody></table>', true) +
           panel('Producer', fld('sub', 'Producer Code', 'producer', P, { type: 'select', options: PRODUCERS, req: 1 }))
       }
       case 1: {
         var Q = 'SubmissionWizard-QualificationScreen'
+        var qlob = IC.lobOf(sub)
+        if (qlob) return panel('Qualification Questions', qlob.qual.map(function (q) { return fld('sub', q.label, 'qual.' + q.key, Q, { type: 'radio', options: ['Yes', 'No'], req: 1 }) }).join(''))
         return panel('Qualification Questions', fld('sub', 'Insurance cancelled or non-renewed in the last 3 years?', 'qual.cancelled', Q, { type: 'radio', options: ['Yes', 'No'], req: 1 }) +
           fld('sub', 'Any vehicle used for commercial or ride-share driving?', 'qual.commercial', Q, { type: 'radio', options: ['Yes', 'No'], req: 1 }) +
           fld('sub', 'Any DUI convictions in the last 5 years?', 'qual.dui', Q, { type: 'radio', options: ['Yes', 'No'], req: 1 }))
@@ -369,6 +373,11 @@
           (d.info.priorInsurer && d.info.priorInsurer !== 'None' ? fld('sub', 'Years with Prior Insurer', 'info.priorYears', I, { req: 1 }) : '') + '</div></div>') +
           panel('Named Insured', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Address</dt><dd>' + esc(curAcct.addr) + ', ' + esc(curAcct.city) + ', ' + curAcct.state + ' ' + curAcct.zip + '</dd></dl>')
       }
+      case 3: case 4: case 5:
+        if (IC.lobOf(sub)) return lobStep(sub, curStep)
+        break
+    }
+    switch (curStep) {
       case 3: return listStep(sub, 'drivers', 'Drivers', ['Name', 'Date of Birth', 'License #', 'Accidents'], function (x) { return [esc((x.first + ' ' + x.last).trim() || '(new driver)'), esc(x.dob), esc(x.lic), esc(x.accidents)] }, driverForm)
       case 4: return listStep(sub, 'vehicles', 'Vehicles', ['Vehicle', 'VIN', 'Usage', 'Cost New'], function (x) { return [esc(((x.year || '') + ' ' + (x.make || '') + ' ' + (x.model || '')).trim() || '(new vehicle)'), esc(x.vin), esc(x.usage), x.cost ? IC.money(x.cost) : ''] }, vehicleForm)
       case 5: {
@@ -395,6 +404,63 @@
     if (list.length) inner += panel((key === 'drivers' ? 'Driver ' : 'Vehicle ') + (sel + 1) + ' Details', formFn(sel, 'SubmissionWizard-' + title + 'Screen-' + title + 'DV'))
     return inner
   }
+  // ---------------- generic line of business steps (declarative sections and coverages, see ic-core.js) ----------------
+  function capKey(k) { return k.charAt(0).toUpperCase() + k.slice(1) }
+  function lobFieldHtml(f, path, prefix, id) {
+    var o = { req: f.req ? 1 : 0, id: id }
+    if (f.type) o.type = f.type
+    if (f.options) o.options = f.options
+    if (f.ph) o.ph = f.ph
+    if (f.max) o.max = f.max
+    return fld('sub', f.label, path, prefix, o)
+  }
+  function lobFieldCols(s, base, P, idp) {
+    var half = Math.ceil(s.fields.length / 2)
+    var cols = [s.fields.slice(0, half), s.fields.slice(half)]
+    return '<div class="gw-cols">' + cols.map(function (c) { return '<div>' + c.map(function (f) { return lobFieldHtml(f, base + '.' + f.path, P, P + '-' + idp + f.path) }).join('') + '</div>' }).join('') + '</div>'
+  }
+  function lobStep(sub, step) {
+    var l = IC.lobOf(sub), out = ''
+    if (step === 5) return lobCovStep(sub, l)
+    l.sections.forEach(function (s) {
+      if (s.step !== step) return
+      var cap = capKey(s.key), P = 'SubmissionWizard-' + cap + 'Screen-' + cap + 'DV'
+      if (!s.repeating) { out += panel(s.title, lobFieldCols(s, 'risk.' + s.key, P, '')); return }
+      var list = sub.data.risk[s.key], sel = Math.min(sub.sel[s.key] || 0, list.length - 1), LV = 'SubmissionWizard-' + cap + 'Screen-' + cap + 'LV'
+      var colDefs = (s.columns || s.fields.slice(0, 4).map(function (f) { return f.path })).map(function (p) { return s.fields.filter(function (f) { return f.path === p })[0] })
+      var item = s.item || s.title
+      var addBtns = btn('lob-add', 'Add ' + item, 'sm', LV + '-Add').replace('data-act', 'data-sec="' + s.key + '" data-act') + ' ' + btn('lob-rm', 'Remove', 'sm', LV + '-Remove').replace('data-act', 'data-sec="' + s.key + '" data-act')
+      out += panel(s.title + ' (' + list.length + ')', list.length ? '<table class="gw-lv" id="' + LV + '"><thead><tr>' + colDefs.map(function (f) { return '<th>' + esc(f.label) + '</th>' }).join('') + '</tr></thead><tbody>' +
+        list.map(function (x, i) { return '<tr class="' + (i === sel ? 'sel' : '') + '" data-act="lob-sel" data-sec="' + s.key + '" data-idx="' + i + '" id="' + LV + '-' + i + '">' + colDefs.map(function (f) { return '<td>' + esc(x[f.path]) + '</td>' }).join('') + '</tr>' }).join('') + '</tbody></table>' :
+        '<div class="empty" id="' + LV + '-empty">No ' + esc(s.title.toLowerCase()) + ' have been added.</div>', true, addBtns)
+      if (list.length) out += panel(item + ' ' + (sel + 1) + ' Details', lobFieldCols(s, 'risk.' + s.key + '.' + sel, P, s.key + '-' + sel + '-'))
+    })
+    return out
+  }
+  function lobCovStep(sub, l) {
+    IC.lobSyncCov(sub)
+    var C = 'SubmissionWizard-CoverageScreen', groups = [], by = {}
+    l.coverages.forEach(function (c) { var g = c.group || 'Coverages'; if (!by[g]) { by[g] = []; groups.push(g) } by[g].push(c) })
+    return groups.map(function (g) {
+      return panel(g, by[g].map(function (c) {
+        var lbl = c.label + (c.flat ? ' - ' + IC.money(c.flat) + ' per 12 months' : '')
+        if (c.type === 'ro') return '<div class="gw-row"><label class="gw-lbl" for="' + C + '-cov-' + c.key + '">' + esc(lbl) + '</label><div class="gw-val"><div class="ro" id="' + C + '-cov-' + c.key + '">' + IC.money(c.calc(sub.data.cov, sub.data)) + '</div></div></div>'
+        return fld('sub', lbl, 'cov.' + c.key, C, { type: c.type, options: c.options, req: c.type === 'check' ? 0 : 1 })
+      }).join(''))
+    }).join('')
+  }
+  function lobRoPanels(d) {
+    var l = IC.lobOf({ data: d }), out = ''
+    l.sections.forEach(function (s) {
+      var v = d.risk[s.key]
+      if (!s.repeating) out += panel(s.title, '<dl class="kv">' + s.fields.map(function (f) { return '<dt>' + esc(f.label) + '</dt><dd>' + (f.type === 'check' ? (v[f.path] ? 'Yes' : 'No') : esc(v[f.path])) + '</dd>' }).join('') + '</dl>')
+      else out += panel(s.title, '<table class="gw-lv"><thead><tr>' + s.fields.map(function (f) { return '<th>' + esc(f.label) + '</th>' }).join('') + '</tr></thead><tbody>' + v.map(function (x) { return '<tr>' + s.fields.map(function (f) { return '<td>' + esc(x[f.path]) + '</td>' }).join('') + '</tr>' }).join('') + '</tbody></table>', true)
+    })
+    out += panel('Coverages', '<dl class="kv" id="PolicyFile_Coverages">' + IC.lobCoverageRows(d).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>' }).join('') + '</dl>')
+    return out
+  }
+  function lobKv(d) { return IC.lobOf({ data: d }).summary(d).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>' }).join('') }
+
   function driverForm(i, P) {
     var b = 'drivers.' + i + '.'
     return '<div class="gw-cols"><div>' + fld('sub', 'First Name', b + 'first', P, { req: 1 }) + fld('sub', 'Last Name', b + 'last', P, { req: 1 }) + fld('sub', 'Date of Birth', b + 'dob', P, { req: 1, ph: 'MM/DD/YYYY' }) +
@@ -424,13 +490,14 @@
     var rows = q.lines.map(function (v) {
       return '<tr class="grp"><td colspan="2">' + esc(v.vehicle) + '</td></tr>' + v.parts.map(function (p) { return '<tr><td>&nbsp;&nbsp;' + esc(p[0]) + '</td><td class="num">' + IC.money(p[1]) + '</td></tr>' }).join('')
     }).join('')
-    rows += q.discount ? '<tr><td>Multi-car discount (' + Math.round(q.discPct * 100) + '%)</td><td class="num" id="QuoteScreen-Discount">' + IC.money(q.discount) + '</td></tr>' : ''
+    rows += q.discount ? '<tr><td>' + esc(q.discLabel || 'Multi-car discount') + ' (' + Math.round(q.discPct * 100) + '%)</td><td class="num" id="QuoteScreen-Discount">' + IC.money(q.discount) + '</td></tr>' : ''
     rows += q.adjustment ? '<tr><td>Renewal rate adjustment (3%)</td><td class="num" id="QuoteScreen-Adjustment">' + IC.money(q.adjustment) + '</td></tr>' : ''
     rows += '<tr class="grp"><td>Premium</td><td class="num" id="QuoteScreen-Premium">' + IC.money(q.premium) + '</td></tr><tr><td>Policy fee</td><td class="num" id="QuoteScreen-Fee">' + IC.money(q.fee) + '</td></tr><tr><td>State surcharge (2.5%)</td><td class="num" id="QuoteScreen-Tax">' + IC.money(q.tax) + '</td></tr>' +
       '<tr class="bigrow"><td>Total Cost</td><td class="num" id="QuoteScreen-TotalCost">' + IC.money(q.total) + '</td></tr>'
     var chg = q.change ? panel('Policy Change - effective ' + IC.fmtDate(q.change.date), '<dl class="kv"><dt>Current term premium</dt><dd>' + IC.money(q.change.current) + '</dd><dt>New term premium</dt><dd id="QuoteScreen-ChangeNew">' + IC.money(q.change.newPremium) + '</dd><dt>Difference</dt><dd>' + IC.money(q.change.difference) + '</dd><dt>Days remaining</dt><dd id="QuoteScreen-ChangeDays">' + q.change.remainingDays + ' of ' + q.change.totalDays + '</dd><dt>Prorated change</dt><dd id="QuoteScreen-ChangeProrated">' + IC.money(q.change.prorated) + '</dd><dt>Surcharge (2.5%)</dt><dd>' + IC.money(q.change.tax) + '</dd><dt>Total change</dt><dd id="QuoteScreen-ChangeTotal" style="font-size:14px">' + IC.money(q.change.total) + '</dd></dl>') : ''
     return chg + panel('Quote - ' + esc(sub.data.info.term) + ' term, effective ' + esc(sub.data.info.eff), '<table class="gw-lv" id="QuoteScreen-RatingLV"><tbody>' + rows + '</tbody></table>', true) +
-      panel('Rating Basis', '<dl class="kv"><dt>Base state</dt><dd>' + q.state + '</dd><dt>Highest-risk driver</dt><dd>' + esc(q.ratedDriver) + '</dd><dt>Driver factor</dt><dd id="QuoteScreen-DriverFactor">' + q.factor + '</dd></dl>')
+      (q.basis ? panel('Rating Basis', '<dl class="kv" id="QuoteScreen-RatingBasis">' + q.basis.map(function (b) { return '<dt>' + esc(b[0]) + '</dt><dd>' + esc(b[1]) + '</dd>' }).join('') + '</dl>') :
+        panel('Rating Basis', '<dl class="kv"><dt>Base state</dt><dd>' + q.state + '</dd><dt>Highest-risk driver</dt><dd>' + esc(q.ratedDriver) + '</dd><dt>Driver factor</dt><dd id="QuoteScreen-DriverFactor">' + q.factor + '</dd></dl>'))
   }
 
   function reviewStep(sub) {
@@ -438,8 +505,8 @@
     var total = q.change ? q.change.total : IC.def('D07') ? q.total - q.fee : q.total
     var issues = IC.uwIssues(sub).filter(function (i) { return i.sev === 'Block Bind' && !i.approved })
     return panel('Policy Review', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Producer</dt><dd>' + esc(d.producer) + '</dd><dt>Effective</dt><dd id="PolicyReview-Effective">' + esc(d.info.eff) + '</dd><dt>Term</dt><dd>' + esc(d.info.term) + '</dd><dt>Base state</dt><dd>' + d.info.state + '</dd>' +
-      '<dt>Drivers</dt><dd>' + d.drivers.map(function (x) { return esc(x.first + ' ' + x.last) }).join(', ') + '</dd><dt>Vehicles</dt><dd>' + d.vehicles.map(function (x) { return esc(x.year + ' ' + x.make + ' ' + x.model) }).join(', ') + '</dd>' +
-      '<dt>Liability</dt><dd>' + d.cov.liab + '</dd><dt>Collision / Comp</dt><dd>' + d.cov.coll + ' / ' + d.cov.comp + '</dd><dt>' + (q.change ? 'Total Change' : 'Total Cost') + '</dt><dd id="PolicyReview-TotalCost" style="font-size:14px">' + IC.money(total) + '</dd></dl>') +
+      (IC.lobOf(sub) ? lobKv(d) : '<dt>Drivers</dt><dd>' + d.drivers.map(function (x) { return esc(x.first + ' ' + x.last) }).join(', ') + '</dd><dt>Vehicles</dt><dd>' + d.vehicles.map(function (x) { return esc(x.year + ' ' + x.make + ' ' + x.model) }).join(', ') + '</dd>' +
+      '<dt>Liability</dt><dd>' + d.cov.liab + '</dd><dt>Collision / Comp</dt><dd>' + d.cov.coll + ' / ' + d.cov.comp + '</dd>') + '<dt>' + (q.change ? 'Total Change' : 'Total Cost') + '</dt><dd id="PolicyReview-TotalCost" style="font-size:14px">' + IC.money(total) + '</dd></dl>') +
       (q.change ? '' : panel('Payment Schedule (' + esc(d.info.plan || 'Monthly') + ')', billingPreview(sub), true)) +
       (issues.length ? '<div class="gw-valres warn"><div class="hd">Binding is blocked</div><ul>' + issues.map(function (i) { return '<li>' + esc(i.msg) + (i.requested ? ' (approval requested)' : '') + '</li>' }).join('') + '</ul></div>' : '')
   }
@@ -459,7 +526,7 @@
   }
   function stepBack() {
     if (curStep === jobFirst(curSub)) { go(curSub.polId ? '#/policy/' + curSub.polId : '#/account/' + curSub.acct); return }
-    if (curStep === 5 && IC.def('D04')) { curSub.data.cov = { liab: '100/300', coll: '500', comp: '250', um: false, rental: false, roadside: false }; IC.save() }
+    if (curStep === 5 && IC.def('D04') && !IC.lobOf(curSub)) { curSub.data.cov = { liab: '100/300', coll: '500', comp: '250', um: false, rental: false, roadside: false }; IC.save() }
     go('#/submission/' + curSub.id + '/' + (curStep - 1))
   }
   function doQuote() {
@@ -513,8 +580,11 @@
       '<dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Effective</dt><dd>' + IC.fmtDate(p.eff) + '</dd><dt>Expiration</dt><dd>' + IC.fmtDate(p.exp) + '</dd><dt>Term</dt><dd>' + p.term + '</dd><dt>Total Premium</dt><dd id="PolicyFile_Summary-Premium">' + IC.money(p.premium) + '</dd>' +
       (p.renewalOf ? '<dt>Renewal of</dt><dd><a data-nav="#/policy/' + p.renewalOf + '">' + esc(find(db.policies, p.renewalOf).number) + '</a></dd>' : '') + (p.renewedBy ? '<dt>Renewed as</dt><dd><a data-nav="#/policy/' + p.renewedBy + '">' + esc(find(db.policies, p.renewedBy).number) + '</a></dd>' : '') +
       (p.canceled ? '<dt>Canceled</dt><dd>' + IC.fmtDate(p.canceled.date) + ' (' + esc(p.canceled.reason) + '), refund ' + IC.money(p.canceled.refund) + '</dd>' : '') + '</dl>')
-    inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    if (IC.lobOf(p)) inner += lobRoPanels(d)
+    else {
+      inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
+      inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    }
     inner += documentsPanel(p)
     inner += notesPanel(p, 'policy:' + p.id)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
@@ -528,7 +598,7 @@
     if (!cancelForm || cancelForm.pid !== p.id) { cancelForm = { pid: p.id, reason: '', source: 'Insured', date: IC.fmtDate(IC.today() > p.eff ? IC.today() : p.eff) }; cancelPreview = null }
     var P = 'CancelPolicy-CancelPolicyScreen-CancelPolicyDV'
     var inner = panel('Cancellation Details', fld('cancel', 'Policy', 'pid', P, { type: 'ro' }).replace('>' + p.id + '<', '>' + p.number + '<') + fld('cancel', 'Source', 'source', P, { type: 'radio', options: ['Insured', 'Carrier'], req: 1 }) +
-      fld('cancel', 'Reason', 'reason', P, { type: 'select', options: ['Insured request', 'Sold vehicle', 'Non-payment', 'Underwriting reason', 'Fraud'], req: 1 }) + fld('cancel', 'Cancellation Date', 'date', P, { req: 1, ph: 'MM/DD/YYYY' }))
+      fld('cancel', 'Reason', 'reason', P, { type: 'select', options: IC.cancelReasons(p), req: 1 }) + fld('cancel', 'Cancellation Date', 'date', P, { req: 1, ph: 'MM/DD/YYYY' }))
     if (cancelPreview) {
       var c = cancelPreview
       inner += panel('Refund Preview', '<dl class="kv"><dt>Term days</dt><dd>' + c.totalDays + '</dd><dt>Unearned days</dt><dd id="CancelPolicy-RemainingDays">' + c.remaining + '</dd><dt>Pro-rata refund</dt><dd id="CancelPolicy-ProRata">' + IC.money(c.refundBase) + '</dd><dt>Short-rate penalty</dt><dd>' + IC.money(-c.penalty) + '</dd><dt>Refund due</dt><dd id="CancelPolicy-Refund" style="font-size:14px">' + IC.money(c.refund) + '</dd></dl>')
@@ -598,6 +668,16 @@
       if (pol) inner += panel('Selected Policy', polKv(pol))
     } else if (fnol.step === 1) {
       var P1 = 'FNOLWizard-BasicInfoScreen-BasicInfoDV'
+      var flob = IC.lobOf(pol)
+      if (flob) {
+        var ff = flob.claim.fields.filter(function (x) { return !x.when || x.when(fnol) })
+        inner = panel('Policy ' + pol.number, polKv(pol)) +
+          panel('Loss Details', '<div class="gw-cols"><div>' + fld('fnol', 'Loss Date', 'lossDate', P1, { req: 1, ph: 'MM/DD/YYYY' }) + fld('fnol', 'Loss Type', 'lossType', P1, { req: 1, type: 'select', options: flob.claim.lossTypes, refresh: true }) +
+            fld('fnol', 'Cause', 'cause', P1, { ph: 'e.g. kitchen grease fire' }) + fld('fnol', 'Loss Location', 'location', P1, { req: 1 }) + '</div><div>' +
+            ff.map(function (x) { return fld('fnol', x.label, x.path, P1, { req: typeof x.req === 'function' ? (x.req(fnol) ? 1 : 0) : (x.req ? 1 : 0), type: x.type, options: x.options, ph: x.ph }) }).join('') + '</div></div>' +
+            fld('fnol', 'Description', 'desc', P1, { req: 1, type: 'area' })) +
+          panel('Reporter', fld('fnol', 'Reported By', 'reportedBy', P1, { req: 1, type: 'select', options: ['Insured', 'Third party', 'Agent', 'Police'] }) + fld('fnol', 'Reporter Name', 'reporter', P1, { req: 1 }))
+      } else {
       var drivers = pol.data.drivers.map(function (d, i) { return (i + 1) + ' - ' + d.first + ' ' + d.last }), vehs = pol.data.vehicles.map(function (v, i) { return (i + 1) + ' - ' + v.year + ' ' + v.make + ' ' + v.model })
       inner = panel('Policy ' + pol.number, polKv(pol)) +
         panel('Loss Details', '<div class="gw-cols"><div>' + fld('fnol', 'Loss Date', 'lossDate', P1, { req: 1, ph: 'MM/DD/YYYY' }) + fld('fnol', 'Loss Type', 'lossType', P1, { req: 1, type: 'select', options: IC.LOSS_TYPES, refresh: true }) +
@@ -607,26 +687,30 @@
           (fnol.lossType === 'Liability' || fnol.injuries === 'Yes' ? fld('fnol', 'Third Party Name', 'thirdParty', P1, { req: fnol.lossType === 'Liability' ? 1 : 0 }) : '') + '</div></div>' +
           fld('fnol', 'Description', 'desc', P1, { req: 1, type: 'area' })) +
         panel('Reporter', fld('fnol', 'Reported By', 'reportedBy', P1, { req: 1, type: 'select', options: ['Insured', 'Third party', 'Agent', 'Police'] }) + fld('fnol', 'Reporter Name', 'reporter', P1, { req: 1 }))
+      }
     } else {
       var lossIso = IC.parseDate(fnol.lossDate), lc = IC.lossCheck(pol, lossIso), cv = IC.coverageFor(pol, fnol.lossType)
-      var ex = []
-      if (cv.ok) ex.push(fnol.lossType === 'Liability' ? 'Third-Party Property Damage (' + esc(fnol.thirdParty) + ') - Liability' : (fnol.lossType === 'Glass' ? 'Glass Damage' : 'Vehicle Damage') + ' - ' + cv.cov + ', deductible ' + IC.money(cv.ded))
-      if (fnol.injuries === 'Yes') ex.push('Bodily Injury - Liability')
+      var ex = [], rlob = IC.lobOf(pol)
+      if (rlob) IC.claimPlan(fnol, pol).items.forEach(function (it) { ex.push(esc(it.type) + (it.claimant ? ' (' + esc(it.claimant) + ')' : '') + ' - ' + esc(it.cov) + ', deductible ' + IC.money(it.ded)) })
+      else if (cv.ok) ex.push(fnol.lossType === 'Liability' ? 'Third-Party Property Damage (' + esc(fnol.thirdParty) + ') - Liability' : (fnol.lossType === 'Glass' ? 'Glass Damage' : 'Vehicle Damage') + ' - ' + cv.cov + ', deductible ' + IC.money(cv.ded))
+      if (!rlob && fnol.injuries === 'Yes') ex.push('Bodily Injury - Liability')
       inner = panel('Coverage Verification', '<dl class="kv"><dt>Policy in force on loss date</dt><dd id="FNOLReview-PolicyCheck">' + (lc.ok ? '<span class="pill ok">Verified</span>' : '<span class="pill bad">Not verified</span> ' + esc(lc.msg)) + '</dd>' +
         '<dt>Coverage for ' + esc(fnol.lossType) + '</dt><dd id="FNOLReview-CoverageCheck">' + (cv.ok ? '<span class="pill ok">' + cv.cov + '</span>' : '<span class="pill bad">None</span> ' + esc(cv.msg)) + '</dd></dl>') +
         panel('Exposures that will be created', ex.length ? '<ul style="margin:0;padding-left:18px">' + ex.map(function (x) { return '<li>' + x + '</li>' }).join('') + '</ul>' : '<div class="empty">None. No coverage applies to this loss type.</div>') +
-        panel('Loss Summary', '<dl class="kv"><dt>Loss date</dt><dd>' + esc(fnol.lossDate) + '</dd><dt>Type</dt><dd>' + esc(fnol.lossType) + '</dd><dt>Location</dt><dd>' + esc(fnol.location) + '</dd><dt>At fault</dt><dd>' + esc(fnol.atFault) + '</dd><dt>Injuries</dt><dd>' + esc(fnol.injuries) + '</dd><dt>Driver / Vehicle</dt><dd>' + esc(fnol.driver) + ' / ' + esc(fnol.vehicle) + '</dd></dl>')
+        panel('Loss Summary', '<dl class="kv"><dt>Loss date</dt><dd>' + esc(fnol.lossDate) + '</dd><dt>Type</dt><dd>' + esc(fnol.lossType) + '</dd><dt>Location</dt><dd>' + esc(fnol.location) + '</dd>' + (rlob ? rlob.claim.summary(fnol).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>' }).join('') : '<dt>At fault</dt><dd>' + esc(fnol.atFault) + '</dd><dt>Injuries</dt><dd>' + esc(fnol.injuries) + '</dd><dt>Driver / Vehicle</dt><dd>' + esc(fnol.driver) + ' / ' + esc(fnol.vehicle) + '</dd>') + '</dl>')
     }
     return page('claim', 'New Claim - ' + names[fnol.step], '', side, tb, inner)
   }
   function polKv(p) {
     var a = find(db.accounts, p.acct)
-    return '<dl class="kv"><dt>Policy</dt><dd>' + p.number + ' ' + statusPill(p.status) + '</dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Term</dt><dd>' + IC.fmtDate(p.eff) + ' - ' + IC.fmtDate(p.exp) + '</dd><dt>Collision / Comp ded.</dt><dd>' + p.data.cov.coll + ' / ' + p.data.cov.comp + '</dd></dl>'
+    return '<dl class="kv"><dt>Policy</dt><dd>' + p.number + ' ' + statusPill(p.status) + '</dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Term</dt><dd>' + IC.fmtDate(p.eff) + ' - ' + IC.fmtDate(p.exp) + '</dd>' + (IC.lobOf(p) ? '<dt>Product</dt><dd>' + esc(p.data.product) + '</dd>' + lobKv(p.data) : '<dt>Collision / Comp ded.</dt><dd>' + p.data.cov.coll + ' / ' + p.data.cov.comp + '</dd>') + '</dl>'
   }
   function fnolNext() {
     if (fnol.step === 0) {
       if (!fnol.pol) { say('err', ['Search for a policy and select it before continuing.']); render(); return }
       flash = null; fnol.step = 1
+      var np = find(db.policies, fnol.pol), nl = IC.lobOf(np)
+      if (nl && !fnol.location && nl.claim.location) fnol.location = nl.claim.location(np.data)
     } else if (fnol.step === 1) {
       var errs = IC.validateFnol(fnol, find(db.policies, fnol.pol))
       if (errs.length) { markErrors('fnol', errs); say('err', errs.map(function (e) { return e.msg })); render(); return }
@@ -651,8 +735,9 @@
     var tb = '<span class="gw-menu' + (openMenu === 'claim' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-claim" id="ClaimFile-Actions">Actions &#9662;</button><div class="items" id="ClaimFile-Actions-menu">' +
       (c.status === 'Open' ? (isClaimsUser() ? '<a data-act="claim-close" id="ClaimFile-Actions-Close">Close Claim</a>' : '<a class="off">Close Claim</a>') : (sup ? '<a data-act="claim-reopen" id="ClaimFile-Actions-Reopen">Reopen Claim</a>' : '<a class="off">Reopen Claim</a>')) + '</div></span>'
     var inner = panel('Claim Summary', '<div class="gw-cols"><dl class="kv"><dt>Claim Number</dt><dd id="ClaimFile_Summary-Number">' + c.number + '</dd><dt>Status</dt><dd id="ClaimFile_Summary-Status">' + statusPill(c.status) + '</dd><dt>Policy</dt><dd><a data-nav="#/policy/' + pol.id + '">' + pol.number + '</a></dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Reported</dt><dd>' + IC.fmtDate(c.reported) + ' by ' + esc(c.reporter) + ' (' + c.reportedBy + ')</dd></dl>' +
-      '<dl class="kv"><dt>Loss date</dt><dd>' + IC.fmtDate(c.lossDate) + '</dd><dt>Loss type</dt><dd>' + c.lossType + '</dd><dt>Location</dt><dd>' + esc(c.location) + '</dd><dt>At fault</dt><dd>' + c.atFault + '</dd><dt>Injuries</dt><dd>' + c.injuries + (c.escalated ? ' <span class="pill warn">Supervisor review</span>' : '') + '</dd><dt>Driver / Vehicle</dt><dd>' + esc(c.driver) + ' / ' + esc(c.vehicle) + '</dd></dl></div><p style="margin:6px 0 0">' + esc(c.desc) + '</p>')
-    inner += panel('Financials', '<dl class="kv"><dt>Total Reserve</dt><dd id="ClaimFile_Financials-Reserve">' + IC.money(t.reserve) + '</dd><dt>Total Paid</dt><dd id="ClaimFile_Financials-Paid">' + IC.money(t.paid) + '</dd><dt>Pending approval</dt><dd id="ClaimFile_Financials-Pending">' + IC.money(t.pending) + '</dd><dt>Remaining Reserve</dt><dd id="ClaimFile_Financials-Remaining">' + IC.money(t.remaining) + '</dd></dl>')
+      '<dl class="kv"><dt>Loss date</dt><dd>' + IC.fmtDate(c.lossDate) + '</dd><dt>Loss type</dt><dd>' + c.lossType + '</dd><dt>Location</dt><dd>' + esc(c.location) + '</dd>' + (c.product ? (c.extra || []).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd>' + esc(r[1]) + '</dd>' }).join('') + (c.escalated ? '<dt>Review</dt><dd><span class="pill warn">Supervisor review</span></dd>' : '') : '<dt>At fault</dt><dd>' + c.atFault + '</dd><dt>Injuries</dt><dd>' + c.injuries + (c.escalated ? ' <span class="pill warn">Supervisor review</span>' : '') + '</dd><dt>Driver / Vehicle</dt><dd>' + esc(c.driver) + ' / ' + esc(c.vehicle) + '</dd>') + '</dl></div><p style="margin:6px 0 0">' + esc(c.desc) + '</p>')
+    if (c.product && IC.lobOf(pol)) inner += panel('Risk Summary', '<dl class="kv" id="ClaimFile_RiskSummary"><dt>Product</dt><dd>' + esc(c.product) + '</dd>' + lobKv(pol.data) + '</dl>')
+    inner += panel('Financials','<dl class="kv"><dt>Total Reserve</dt><dd id="ClaimFile_Financials-Reserve">' + IC.money(t.reserve) + '</dd><dt>Total Paid</dt><dd id="ClaimFile_Financials-Paid">' + IC.money(t.paid) + '</dd><dt>Pending approval</dt><dd id="ClaimFile_Financials-Pending">' + IC.money(t.pending) + '</dd><dt>Remaining Reserve</dt><dd id="ClaimFile_Financials-Remaining">' + IC.money(t.remaining) + '</dd></dl>')
     inner += panel('Exposures (' + c.exposures.length + ')', c.exposures.length ? '<table class="gw-lv" id="ClaimFile-ExposuresLV"><thead><tr><th>#</th><th>Type</th><th>Claimant</th><th>Coverage</th><th class="num">Deductible left</th><th class="num">Reserve</th><th class="num">Paid</th><th class="num">Remaining</th><th>Status</th><th></th></tr></thead><tbody>' + c.exposures.map(function (e, i) {
       var et = IC.exposureTotals(c, e), acts = ''
       if (work && e.status === 'Open') acts = '<a class="gw-btn sm" id="ClaimFile-ExposuresLV-' + i + '-Reserve" data-nav="#/claim/' + c.id + '/reserve/' + e.n + '">Set Reserve</a> <a class="gw-btn sm" id="ClaimFile-ExposuresLV-' + i + '-Pay" data-nav="#/claim/' + c.id + '/payment/' + e.n + '">New Payment</a> ' + btn('exp-close', 'Close', 'sm', 'ClaimFile-ExposuresLV-' + i + '-Close').replace('data-act', 'data-n="' + e.n + '" data-act')
@@ -900,7 +985,12 @@
     var root = t.getAttribute('data-root')
     var v = t.type === 'checkbox' ? t.checked : t.value
     var obj = rootObj(root)
-    if (root === 'sub') { setPath(obj, bind, v); touch(curSub) } else setPath(obj, bind, v)
+    if (root === 'sub' && bind === 'product') { IC.setProduct(curSub, v); IC.save(); errPaths = {}; render(); return }
+    if (root === 'sub') {
+      setPath(obj, bind, v); touch(curSub)
+      var clob = IC.lobOf(curSub)
+      if (clob && /^cov\./.test(bind)) clob.coverages.forEach(function (c) { if (c.auto && 'cov.' + c.key === bind) { if (v === '') delete curSub.data.cov['_' + c.key]; else IC.lobCovEdited(curSub, c.key); IC.save() } })
+    } else setPath(obj, bind, v)
     if (errPaths[root + ':' + bind]) delete errPaths[root + ':' + bind]
     if (t.getAttribute('data-refresh')) { render() }
   })
@@ -961,6 +1051,15 @@
       case 'rm-drivers': case 'rm-vehicles':
         var k = act.slice(3); if (sub.data[k].length) { sub.data[k].splice(sub.sel[k], 1); sub.sel[k] = 0; touch(sub) } render(); return
       case 'sel-drivers': case 'sel-vehicles': sub.sel[act.slice(4)] = +el.getAttribute('data-idx'); render(); return
+      case 'lob-add': case 'lob-rm': case 'lob-sel': {
+        var lsec = IC.lobOf(sub).sections.filter(function (x) { return x.key === el.getAttribute('data-sec') })[0], llist = sub.data.risk[lsec.key]
+        if (act === 'lob-sel') sub.sel[lsec.key] = +el.getAttribute('data-idx')
+        else if (act === 'lob-add') {
+          if (lsec.repeating.max && llist.length >= lsec.repeating.max) { say('err', [lsec.title + ': at most ' + lsec.repeating.max + ' allowed.']); render(); return }
+          llist.push(IC.blankItem(lsec)); sub.sel[lsec.key] = llist.length - 1; touch(sub)
+        } else if (llist.length) { llist.splice(sub.sel[lsec.key] || 0, 1); sub.sel[lsec.key] = 0; touch(sub) }
+        render(); return
+      }
       case 'uw-request': sub.requests[el.getAttribute('data-key')] = user.username; IC.save(); say('info', ['Approval was requested from an Underwriter. Log in as uw1 to approve.']); render(); return
       case 'uw-approve': sub.approvals[el.getAttribute('data-key')] = user.username; IC.save(); say('info', ['The issue was approved.']); render(); return
       case 'menu-bind': openMenu = openMenu === 'bind' ? '' : 'bind'; render(); return

@@ -9,7 +9,7 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto, releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p>Personal Auto and Homeowners (section 14), releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
   <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>bill1</code> (Billing Clerk), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
@@ -207,6 +207,65 @@
     <tr><td class="rid">LV-6</td><td><b>Invoices toolbar (Billing Clerk).</b> Only open invoices (Billed or Past Due) have an enabled checkbox. <i>Pay Selected</i> opens Make Payment with the sum of the remaining amounts of the selected invoices. With nothing selected it shows "Select at least one open invoice to pay."</td></tr>
     <tr><td class="rid">WKS-1</td><td>The submission, change and renewal wizard has a <b>worksheet</b> docked at the bottom of the page. Collapsed it shows the total (or "Not quoted") and the number of underwriting issues, with how many block the quote or the bind. Expanded it shows the premium, fee, surcharge and total and the list of underwriting issues with their status. It is always up to date with the data entered.</td></tr>
   </table>
+
+  <h2>14. Homeowners (HO-3)</h2>
+  <p>A second line of business, sold in the same application. It uses the same wizard, underwriting, binding, change, renewal, cancellation, billing and claims machinery as Personal Auto: only the risk data, the rating rules, the underwriting rules and the claim rules differ. Everything not stated here (the $25 policy fee, the 2.5% state surcharge, the 3% renewal adjustment, payment plans, cancellation refund, reserve and payment authority, deductible handling, Final payments, closing) behaves exactly as in sections 4 to 12. The product is chosen on the <b>Offerings</b> step (radio list: Personal Auto, Homeowners). Policy numbers start with HO. Changing the product on Offerings discards the data of the other product.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">HO-GEN-1</td><td>The Offerings step lists every available product with a radio button, Personal Auto first. Choosing Homeowners changes the wizard steps 3 to 5 to <b>Dwelling</b>, <b>Protection</b> and <b>Coverages</b>. Steps 1 and 2 (Qualification, Policy Info), 6 to 9 (Risk Analysis, Quote, Policy Review) and the unlock rules are the same as for Personal Auto. Policy Info is common: effective date, term, base state, payment plan, prior insurer.</td></tr>
+    <tr><td class="rid">HO-GEN-2</td><td>The Location panel is prefilled from the account address and can be edited. The state of the risk is the Base State of Policy Info.</td></tr>
+    <tr><td class="rid">HO-GEN-3</td><td>The policy file of a Homeowners policy shows the Location, Dwelling and Protection data and the coverages instead of Drivers and Vehicles. Change Policy offers all data of the three steps. Cancellation reasons are Insured request, Sold home, Non-payment, Underwriting reason, Fraud.</td></tr>
+  </table>
+
+  <h3>14.1 Validation</h3>
+  <p>Messages are listed in the Validation Results box in the style <i>Dwelling: Year Built must be between 1850 and 2027.</i></p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">HO-VAL-1</td><td>All three qualification questions (primary residence, business operated from the home, pool or trampoline) must be answered Yes or No.</td></tr>
+    <tr><td class="rid">HO-VAL-2</td><td><b>Location</b>: street address and city are required, ZIP is 5 digits.</td></tr>
+    <tr><td class="rid">HO-VAL-3</td><td><b>Dwelling</b>: Year Built four digits from 1850 up to next year; Construction Frame, Masonry or Superior; Square Feet a whole number 300 to 20,000; Stories whole number 1 to 4; Roof Age whole number of years 0 to 60; Roof Type Asphalt, Tile or Metal; Replacement Cost Estimate a whole dollar amount from 1 to 10,000,000; Claims in the Last 5 Years a whole number of 0 or more (default 0).</td></tr>
+    <tr><td class="rid">HO-VAL-4</td><td><b>Protection</b>: Fire Protection Class 1 to 10; Distance to Fire Station a number of miles from 0 to 20 with at most one decimal; Central Alarm Yes or No; Sprinkler System Yes or No.</td></tr>
+    <tr><td class="rid">HO-VAL-5</td><td><b>Coverage A</b> is suggested as the Replacement Cost rounded to the nearest 1,000 (312,400 gives 312,000; 312,500 gives 313,000) and follows the Replacement Cost until the user types a value; clearing the field restores the suggestion. A manual Coverage A must be a whole dollar amount above 0 and between 80% and 125% of the Replacement Cost, otherwise <i>Coverages: Coverage A must be between 80% and 125% of the replacement cost ($x to $y).</i></td></tr>
+    <tr><td class="rid">HO-VAL-6</td><td>Coverages B, C and D are read only: B Other Structures 10% of A, C Personal Property 50% of A, D Loss of Use 20% of A. E Personal Liability 100000, 300000 or 500000 (default 100000). F Medical Payments 1000 or 5000 (default 1000). All-Peril Deductible 500, 1000 or 2500 (default 1000).</td></tr>
+    <tr><td class="rid">HO-VAL-7</td><td>Changing any data after a quote discards the quote (status Draft), exactly like Personal Auto.</td></tr>
+  </table>
+
+  <h3>14.2 Rating</h3>
+  <p>One premium for the home. Every part is rounded to cents, then the fee and surcharge are added like for Personal Auto.</p>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">HO-RAT-1</td><td><b>Base rate</b> per $1,000 of Coverage A for 12 months by base state: CA 3.20, TX 6.00, NY 3.80, FL 8.50, IL 4.10, WA 2.90 (any other state 4.50).</td></tr>
+    <tr><td class="rid">HO-RAT-2</td><td><b>Construction</b> factor: Frame 1.15, Masonry 1.00, Superior 0.90. <b>Roof age</b> factor: 0 to 10 years 0.95, 11 to 20 years 1.00, over 20 years 1.20.</td></tr>
+    <tr><td class="rid">HO-RAT-3</td><td><b>Protection class</b> factor: classes 1 to 3 0.90, 4 to 6 1.00, 7 to 8 1.15, 9 to 10 1.30. <b>Central alarm</b> Yes 0.95. <b>Sprinkler</b> Yes 0.92 (No is 1.00 for both).</td></tr>
+    <tr><td class="rid">HO-RAT-4</td><td><b>Deductible</b> factor: 500 is 1.10, 1000 is 1.00, 2500 is 0.90. <b>Liability</b> factor (Coverage E): 100000 is 1.00, 300000 is 1.10, 500000 is 1.20. Coverage F has no factor.</td></tr>
+    <tr><td class="rid">HO-RAT-5</td><td><b>Premium</b> = (A / 1000) x base rate x construction x roof age x protection class x alarm x sprinkler x deductible x liability x term factor. The term factor is 1 for 12 months and 0.5 for 6 months.</td></tr>
+    <tr><td class="rid">HO-RAT-6</td><td><b>Optional coverages</b> (flat per 12 months, multiplied by the term factor, shown as their own lines): Water Backup 75, Scheduled Jewelry 120, Ordinance or Law 60.</td></tr>
+    <tr><td class="rid">HO-RAT-7</td><td>Quote = premium + optional coverages, plus the 3% renewal adjustment for a renewal, plus policy fee 25.00, plus surcharge 2.5% of the premium including options and adjustment (fee excluded). Total Cost is the sum. There is no multi-car style discount. The Quote screen shows a Rating Basis list with every factor used.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example 1.</b> Base state CA on Policy Info, 12 months. Replacement cost 300,000 (A = 300,000), Frame, roof 8 years, protection class 5, alarm Yes, no sprinkler, deductible 1000, liability 100000, no options. 300 x 3.20 = 960.00; x 1.15 = 1,104.00; x 0.95 = 1,048.80; x 1.00 = 1,048.80; x 0.95 = <b>996.36</b>. Fee 25.00, surcharge 24.91 (2.5% of 996.36). <b>Total Cost $1,046.27</b>. The same home in TX (rate 6.00) gives premium 1,868.18, total 1,939.88.</div>
+  <div class="tip"><b>Worked example 2.</b> FL, <b>6 months</b>. Replacement cost 412,400 so A = 412,000, Masonry, roof 15 years, protection class 8, alarm No, sprinkler Yes, deductible 2500, liability 300000, options Water Backup and Ordinance or Law. 412 x 8.50 = 3,502.00; x 1.00 (Masonry) x 1.00 (roof) = 3,502.00; x 1.15 = 4,027.30; x 0.92 = 3,705.116; x 0.90 = 3,334.6044; x 1.10 = 3,668.06484; x 0.5 = <b>1,834.03</b>. Water Backup 75 x 0.5 = 37.50, Ordinance or Law 60 x 0.5 = 30.00. Premium 1,901.53, fee 25.00, surcharge 47.54, <b>Total Cost $1,974.07</b>.</div>
+
+  <h3>14.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">HO-UWR-1</td><td><b>Block Quote</b> (key Q-business): a business is operated from the home (answer Yes). No quote is possible.</td></tr>
+    <tr><td class="rid">HO-UWR-2</td><td><b>Block Quote</b> (U-HO1): Fire Protection Class 10.</td></tr>
+    <tr><td class="rid">HO-UWR-3</td><td><b>Block Quote</b> (U-HO2): Year Built before 1900. (U-HO3) A roof older than 30 years with Roof Type Asphalt.</td></tr>
+    <tr><td class="rid">HO-UWR-4</td><td><b>Block Bind</b> (Q-primary): the home is not the primary residence (answer No). (Q-pool): a swimming pool or trampoline (answer Yes).</td></tr>
+    <tr><td class="rid">HO-UWR-5</td><td><b>Block Bind</b> (U-HO4): 3 or more claims in the last 5 years. (U-HO5): Coverage A above 1,000,000 or below 100,000. (U-HO6): Distance to Fire Station above 10 miles.</td></tr>
+    <tr><td class="rid">HO-UWR-6</td><td>Block Bind issues are requested by a Producer and approved by an Underwriter, and Block Quote issues must be corrected, exactly as in section 5.</td></tr>
+  </table>
+
+  <h3>14.4 Claims</h3>
+  <p>The New Claim wizard of a Homeowners policy has no driver and no vehicle. Loss Type is Fire, Water Damage, Theft, Wind/Hail or Liability. Loss Location is prefilled with the address of the home. Loss date rules (not before the effective date, not in the future, not after cancellation) are the same as for auto.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">HO-CLM-1</td><td>For Fire, Water Damage, Wind/Hail and Theft, <b>Part of the Home Affected</b> is required (Kitchen, Bathroom, Living areas, Bedroom, Basement, Attic, Roof, Garage, Exterior or yard, Whole house). For Fire, Water Damage and Wind/Hail two check boxes are offered: <i>Personal property also damaged (C)</i> and <i>Home not livable (D, Loss of Use)</i>.</td></tr>
+    <tr><td class="rid">HO-CLM-2</td><td>Exposures: Fire, Water Damage and Wind/Hail create <b>Dwelling Damage</b> under Coverage A, plus <b>Personal Property Damage</b> (Coverage C) when ticked and <b>Loss of Use</b> (Coverage D) when ticked. Theft creates <b>Personal Property Damage</b> (Coverage C). Liability creates <b>Third-Party Bodily Injury</b> (Injuries Yes) or <b>Third-Party Property Damage</b> (Injuries No) under Coverage E; the Third Party Name is required and is the claimant. A Liability claim with injuries is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">HO-CLM-3</td><td><b>Deductible</b>: the all-peril deductible of the policy (500, 1000 or 2500) applies once per loss, on the first exposure (Dwelling Damage, or Personal Property Damage for Theft). Personal Property (when it is the second exposure), Loss of Use and every Liability exposure have no deductible. The deductible is subtracted from the first payment(s) exactly as in section 9.</td></tr>
+    <tr><td class="rid">HO-CLM-4</td><td>Reserves, payment authority (Adjuster 5,000.00, Supervisor 25,000.00), approval, Final payments, closing exposures and the claim, and reopening are exactly as in section 9. The claim file shows a <b>Risk Summary</b> (property, dwelling, Coverage A, deductible, liability limit) instead of driver and vehicle, and the loss details of the home.</td></tr>
+  </table>
+  <p class="muted">The REST API supports Homeowners too: POST /submissions with <code>"product": "Homeowners"</code> and the <code>risk</code> and <code>coverages</code> parts (see the header of scripts/insurecore-api.mjs).</p>
 
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>

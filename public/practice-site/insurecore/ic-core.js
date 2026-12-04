@@ -123,9 +123,11 @@ var IC = (function () {
   function reset() { db = null; safeDel(DB_KEY); return load() }
   function nextId(kind) { load(); return ++db.seq[kind] }
 
-  function blankSub(acct) {
+  function blankSub(acct, product) {
     var a = acct
-    return {
+    var l = product && product !== AUTO ? LOBS[product] : null
+    if (product && product !== AUTO && !l) throw new Error('Unknown product "' + product + '". Registered: ' + Object.keys(LOBS).join(', '))
+    var sub = {
       status: 'Draft', maxStep: 0, quote: null, approvals: {}, requests: {}, sel: { drivers: 0, vehicles: 0 },
       data: {
         product: 'Personal Auto', producer: 'Northwind Insurance Agency (NW-001)',
@@ -135,6 +137,8 @@ var IC = (function () {
         cov: { liab: '100/300', coll: '500', comp: '250', um: false, rental: false, roadside: false },
       },
     }
+    if (l) lobSkeleton(sub, l, a)
+    return sub
   }
 
   function seed() {
@@ -172,7 +176,7 @@ var IC = (function () {
     var months = sub.data.info.term === '6 Months' ? 6 : 12
     var seq = ++dbRef.seq.pol
     var pol = {
-      id: seq, number: 'PA' + ('0000000' + seq).slice(-7), acct: sub.acct, sub: sub.id, status: status, eff: eff, exp: addMonths(eff, months),
+      id: seq, number: ((LOBS[sub.data.product] || LOBS[AUTO]).code) + ('0000000' + seq).slice(-7), acct: sub.acct, sub: sub.id, status: status, eff: eff, exp: addMonths(eff, months),
       term: sub.data.info.term, premium: sub.quote.total, premiumBeforeFees: sub.quote.premium, data: JSON.parse(JSON.stringify(sub.data)),
       history: [{ t: new Date().toISOString(), what: 'Submission bound', by: 'system' }], canceled: null, pendingCancel: null, lapse: null,
     }
@@ -192,6 +196,12 @@ var IC = (function () {
 
   // ---------------- rating ----------------
   function rate(sub) {
+    var l = lobOf(sub)
+    if (!l) return rateAuto(sub)
+    lobSyncCov(sub)
+    return l.rate(sub)
+  }
+  function rateAuto(sub) {
     var data = sub.data, info = data.info
     var eff = parseDate(info.eff) || today()
     var st = info.state, base = STATES[st] || 500
@@ -242,6 +252,18 @@ var IC = (function () {
 
   // ---------------- underwriting ----------------
   function uwIssues(sub) {
+    var l = lobOf(sub)
+    if (!l) return uwAuto(sub)
+    var res = []
+    function addl(key, sev, msg) { res.push({ key: key, sev: sev, msg: msg, approved: !!sub.approvals[key], requested: !!sub.requests[key] }) }
+    lobSyncCov(sub)
+    l.qual.forEach(function (q) {
+      if (q.block && sub.data.qual[q.key] === q.when) addl('Q-' + q.key, q.block, q.msg || ('Qualification answer "' + q.label + '" = ' + q.when + '.'))
+    })
+    ;(l.uw(sub) || []).forEach(function (i) { addl(i.key, i.sev, i.msg) })
+    return res
+  }
+  function uwAuto(sub) {
     var out = [], q = sub.data.qual, eff = parseDate(sub.data.info.eff) || today()
     function add(key, sev, msg) { out.push({ key: key, sev: sev, msg: msg, approved: !!sub.approvals[key], requested: !!sub.requests[key] }) }
     sub.data.drivers.forEach(function (d, i) {
@@ -264,6 +286,11 @@ var IC = (function () {
   var STEPS = ['Offerings', 'Qualification', 'Policy Info', 'Drivers', 'Vehicles', 'Coverages', 'Risk Analysis', 'Quote', 'Policy Review']
 
   function validate(sub, step) {
+    var l = lobOf(sub)
+    if (l && step !== 2) return lobValidate(sub, step, l)
+    return validateAuto(sub, step)
+  }
+  function validateAuto(sub, step) {
     var e = [], data = sub.data
     function err(path, msg) { e.push({ path: path, msg: msg }) }
     if (step === 1) {
@@ -355,6 +382,8 @@ var IC = (function () {
 
   function claimNumber(n) { return 'CL' + ('0000000' + n).slice(-7) }
   function coverageFor(pol, type) {
+    var l = lobOf(pol)
+    if (l) return l.claim.coverageFor(pol.data, type)
     var c = pol.data.cov
     if (type === 'Collision') return c.coll !== 'None' ? { ok: true, cov: 'Collision', ded: +c.coll } : { ok: false, msg: 'The policy has no Collision coverage.' }
     if (type === 'Comprehensive' || type === 'Glass') return c.comp !== 'None' ? { ok: true, cov: 'Comprehensive', ded: +c.comp } : { ok: false, msg: 'The policy has no Comprehensive coverage.' }
@@ -377,8 +406,22 @@ var IC = (function () {
     else if (d > today() && !def('D14')) err('lossDate', 'Loss Date cannot be in the future.')
     else if (daysBetween(d, today()) > 365) err('lossDate', 'Losses older than 365 days cannot be reported online. Contact the claims center.')
     if (!f.lossType) err('lossType', 'Loss Type is required.')
+    var l = lobOf(pol)
+    if (l && f.lossType && l.claim.lossTypes.indexOf(f.lossType) === -1) err('lossType', 'Loss Type must be one of: ' + l.claim.lossTypes.join(', ') + '.')
     if (!f.location || f.location.trim().length < 3) err('location', 'Loss Location is required.')
     if (!f.desc || f.desc.trim().length < 10) err('desc', 'Description is required and must be at least 10 characters.')
+    if (l) {
+      l.claim.fields.forEach(function (fd) {
+        if (fd.when && !fd.when(f)) return
+        var v = f[fd.path], req = typeof fd.req === 'function' ? fd.req(f) : fd.req
+        if (req && (v === '' || v == null || (typeof v === 'string' && !v.trim()))) err(fd.path, fd.label + ' is required.')
+        else if (fd.type === 'select' && v && fd.options.indexOf(v) === -1) err(fd.path, fd.label + ' must be one of: ' + fd.options.join(', ') + '.')
+      })
+      if (l.claim.validate) l.claim.validate(f, pol).forEach(function (x) { e.push(x) })
+      if (!f.reportedBy) err('reportedBy', 'Reported By is required.')
+      if (!(f.reporter || '').trim()) err('reporter', 'Reporter Name is required.')
+      return e
+    }
     if (!f.atFault) err('atFault', 'At fault is required.')
     if (!f.injuries) err('injuries', 'Injuries is required.')
     if (f.injuries === 'Yes' && !(f.police || '').trim()) err('police', 'A police report number is required when there are injuries.')
@@ -393,15 +436,23 @@ var IC = (function () {
   function createClaim(f, pol, who) {
     var a = db.accounts.filter(function (x) { return x.id === pol.acct })[0]
     var lossIso = parseDate(f.lossDate), cov = coverageFor(pol, f.lossType), exp = [], warn = []
-    var insured = acctName(a)
-    if (cov.ok) {
+    var insured = acctName(a), lob = lobOf(pol), plan = null
+    if (lob) {
+      plan = claimPlan(f, pol)
+      plan.items.forEach(function (it, i) { exp.push(newExposure(i + 1, it.type, it.claimant, it.cov, it.ded)) })
+      if (!cov.ok) warn.push(cov.msg + ' No exposure was created for this loss type.')
+    } else if (cov.ok) {
       if (f.lossType === 'Liability') exp.push(newExposure(1, 'Third-Party Property Damage', f.thirdParty.trim(), 'Liability', 0))
       else exp.push(newExposure(1, f.lossType === 'Glass' ? 'Glass Damage' : 'Vehicle Damage', insured, cov.cov, cov.ded))
     } else warn.push(cov.msg + ' No exposure was created for this loss type.')
-    if (f.injuries === 'Yes') exp.push(newExposure(exp.length + 1, 'Bodily Injury', (f.thirdParty || '').trim() || 'Injured party (to be identified)', 'Liability', 0))
+    if (!lob && f.injuries === 'Yes') exp.push(newExposure(exp.length + 1, 'Bodily Injury', (f.thirdParty || '').trim() || 'Injured party (to be identified)', 'Liability', 0))
     var id = ++db.seq.clm
     var c = { id: id, number: claimNumber(id), pol: pol.id, acct: pol.acct, status: 'Open', lossDate: lossIso, reported: today(), lossType: f.lossType, cause: f.cause || '', location: f.location.trim(), desc: f.desc.trim(), atFault: f.atFault, injuries: f.injuries, police: f.police || '',
       driver: f.driver, vehicle: f.vehicle, reportedBy: f.reportedBy, reporter: f.reporter.trim(), exposures: exp, payments: [], escalated: f.injuries === 'Yes', history: [{ t: new Date().toISOString(), what: 'Claim created (FNOL)', by: who }] }
+    if (lob) {
+      c.product = pol.data.product; c.driver = ''; c.vehicle = ''; c.atFault = ''; c.injuries = f.injuries === 'Yes' ? 'Yes' : 'No'
+      c.extra = lob.claim.summary(f); c.escalated = !!(lob.claim.escalate && lob.claim.escalate(f))
+    }
     db.claims.push(c); save()
     return { claim: c, warn: warn }
   }
@@ -728,7 +779,171 @@ var IC = (function () {
     entity.notes.push({ t: new Date().toISOString(), topic: topic, subject: subject, body: body, by: who }); save()
   }
 
+  // ======================================================================================================================
+  // LINE OF BUSINESS (LOB) ENGINE
+  //
+  // Personal Auto is built in (it has its own drivers / vehicles code above). Every other product is a DEFINITION object
+  // that is plugged into the registry with   IC.registerLob({ ... })   from a file loaded after ic-core.js and before
+  // ic-ui.js (see ic-lob-homeowners.js, the reference implementation). The engine, the wizard, the policy file, claims,
+  // billing, change, renewal and cancellation all dispatch on  sub.data.product  /  policy.data.product.
+  //
+  // Data model of a non-auto submission / policy:  data = { product, producer, qual:{key:'Yes'|'No'}, info:{...common...},
+  //   risk:{ <sectionKey>: {field:value} | [ {field:value}, ... ] },  cov:{ <coverageKey>: value } }.   All values are strings
+  //   (checkboxes are booleans) exactly like the Personal Auto data.
+  //
+  // DEFINITION CONTRACT  (all keys required unless marked optional)
+  //   name        'Homeowners'                       registry key and the value of data.product
+  //   code        'HO'                               policy number prefix (HO0005003)
+  //   blurb       'One line shown on the Offerings step'
+  //   qual        [ { key, label, block: 'Block Quote' | 'Block Bind' | null, when: 'Yes' | 'No', msg? } ]
+  //                 Yes/No questions of the Qualification step. When the answer equals `when` and `block` is set, the engine
+  //                 creates the underwriting issue 'Q-<key>' with text `msg`.
+  //   stepNames   [ 'Dwelling', 'Protection', 'Coverages' ]   names of wizard steps 3, 4 and 5 (3 names, in order)
+  //   sections    [ { key, title, step: 3|4, fields: [ field ], repeating?: { min, max }, columns?: [paths] } ]
+  //                 Declarative risk data. A single section is stored in data.risk[key] (an object); a repeating section in
+  //                 data.risk[key] (an array). One generic renderer draws them with the standard fld() helper, the
+  //                 table + Add / Remove / select pattern (handlers lob-add, lob-rm, lob-sel) and the generic validator.
+  //                 field = { path, label, type: 'text'|'select'|'check'|'area', options?, def?, req?, ph?, max?, validate?(value, data, item) -> msg|'' }
+  //                 `validate` returns the message WITHOUT the section prefix: the engine produces 'Dwelling: <msg>'.
+  //                 Required, "not a valid choice" and repeating min / max checks are done by the engine.
+  //   coverages   [ { key, label, type: 'select'|'check'|'text'|'ro', options?, def?, money?, group?, flat?, auto?(data), calc?(cov, data) } ]
+  //                 Step 5. select = list with default `def`; check = optional coverage (flat = its flat annual price, used by
+  //                 rate()); text = free value; with auto(data) it follows that suggestion until the user edits it; ro =
+  //                 read-only value computed by calc(cov, data). `money` formats display as dollars. `group` = panel title.
+  //   blank(acct) -> { risk?, cov? }  overrides for the skeleton (the engine already builds empty sections and the default
+  //                 coverages); use it to prefill from the account (for example the address).
+  //   validate(sub, step) -> [ { path, msg } ]   extra cross-field checks for steps 3-5 (optional), same message style
+  //                 as auto ('Coverages: Coverage A must be ...'). path is relative to sub.data ('cov.A', 'risk.dwelling.yearBuilt').
+  //   rate(sub)   -> quote object. Build it with IC.lobQuote(sub, lines, { basis, discPct, discLabel }) which adds the renewal
+  //                 adjustment, the $25 fee, 2.5% surcharge and the total in the same shape the auto quote has:
+  //                 { lines:[{vehicle(label), parts:[[name, amount]], total}], discPct, discount, adjustment, premium, fee, tax, total,
+  //                   basis:[[name, value]], state }. Round every part to cents. 6 Month term = half of every amount.
+  //   uw(sub)     -> [ { key, sev: 'Block Quote' | 'Block Bind', msg } ]   (qualification issues are added by the engine)
+  //   summary(data) -> [ [label, value] ]   a few lines for Policy Review, the FNOL policy box and the claim file
+  //   cancelReasons  [ 'Insured request', ... ]   (optional) reasons offered on Cancel Policy
+  //   claim: {
+  //     lossTypes: [ ... ]                         choices of Loss Type on the New Claim wizard
+  //     fields: [ { path, label, type, options?, req?: bool | fn(f), when?: fn(f) -> bool, ph?, api? } ]   LOB specific FNOL fields
+  //     coverageFor(data, lossType) -> { ok, cov, ded } | { ok:false, msg }     coverage and deductible of the loss type
+  //     exposures(f, data, { insured, cov }) -> [ { type, claimant, cov, ded } ]  exposures created (numbered 1..n)
+  //     summary(f) -> [ [label, value] ]           stored on the claim (c.extra) and shown on the claim file
+  //     escalate?(f) -> bool                       flags the claim for supervisor review
+  //     location?(data) -> string                  prefill of Loss Location
+  //     validate?(f, pol) -> [ { path, msg } ]     extra validation
+  //   }
+  // Reserves, payments, authority limits, approval, closing, deductible and Final payment rules are shared and need no code.
+  // ======================================================================================================================
+  var AUTO = 'Personal Auto'
+  var LOBS = {}
+
+  function registerLob(d) {
+    var need = ['name', 'code', 'blurb', 'qual', 'stepNames', 'sections', 'coverages', 'blank', 'rate', 'uw', 'summary', 'claim']
+    var miss = need.filter(function (k) { return !d || d[k] == null })
+    if (miss.length) throw new Error('Line of business "' + (d && d.name) + '" is missing: ' + miss.join(', '))
+    if (d.stepNames.length !== 3) throw new Error('Line of business "' + d.name + '": stepNames must have exactly 3 names (wizard steps 3 to 5).')
+    ;['lossTypes', 'fields', 'coverageFor', 'exposures', 'summary'].forEach(function (k) { if (d.claim[k] == null) throw new Error('Line of business "' + d.name + '": claim.' + k + ' is missing.') })
+    LOBS[d.name] = d
+    return d
+  }
+  function lobOf(x) { var p = x && x.data && x.data.product; return p && p !== AUTO && LOBS[p] ? LOBS[p] : null }
+  function stepNames(x) {
+    var l = lobOf(x), mid = l ? l.stepNames : ['Drivers', 'Vehicles', 'Coverages']
+    return STEPS.slice(0, 3).concat(mid, STEPS.slice(6))
+  }
+  function fieldDefault(f) { return f.def != null ? f.def : f.type === 'check' ? false : '' }
+  function blankItem(s) { var o = {}; s.fields.forEach(function (f) { o[f.path] = fieldDefault(f) }); return o }
+  function lobSkeleton(sub, l, acct) {
+    var d = sub.data
+    d.product = l.name; delete d.drivers; delete d.vehicles
+    d.qual = {}; l.qual.forEach(function (q) { d.qual[q.key] = '' })
+    d.risk = {}; l.sections.forEach(function (s) { d.risk[s.key] = s.repeating ? [] : blankItem(s) })
+    d.cov = {}; l.coverages.forEach(function (c) { if (c.type !== 'ro') d.cov[c.key] = c.type === 'check' ? !!c.def : (c.def != null ? c.def : '') })
+    var b = l.blank(acct) || {}
+    if (b.risk) Object.keys(b.risk).forEach(function (k) { Object.assign(d.risk[k], b.risk[k]) })
+    if (b.cov) Object.assign(d.cov, b.cov)
+    sub.sel = {}
+    lobSyncCov(sub)
+  }
+  // Switch the product of a draft submission (Offerings step). Producer and policy info are kept, the rest starts empty.
+  function setProduct(sub, name) {
+    if (sub.data.product === name) return
+    var a = db.accounts.filter(function (x) { return x.id === sub.acct })[0]
+    var nb = blankSub(a, name)
+    nb.data.producer = sub.data.producer; nb.data.info = sub.data.info
+    sub.data = nb.data; sub.sel = nb.sel; sub.quote = null; sub.status = 'Draft'; sub.maxStep = 0; sub.approvals = {}; sub.requests = {}
+  }
+  // coverage values that follow a suggestion (for example Coverage A = replacement cost) until the user edits them
+  function lobSyncCov(sub) {
+    var l = lobOf(sub); if (!l) return
+    var cov = sub.data.cov
+    l.coverages.forEach(function (c) {
+      if (c.auto && !cov['_' + c.key]) { var v = c.auto(sub.data); cov[c.key] = v == null ? '' : String(v) }
+    })
+  }
+  function lobCovEdited(sub, key) { sub.data.cov['_' + key] = true }
+  function lobQuote(sub, lines, o) {
+    o = o || {}
+    var premium = 0
+    lines.forEach(function (ln) { var t = 0; ln.parts.forEach(function (p) { p[1] = r2(p[1]); t += p[1] }); ln.total = r2(t); premium += t })
+    var discPct = o.discPct || 0, discount = r2(-premium * discPct)
+    var adj = (sub.kind === 'Renewal' && !def('D35')) ? r2((premium + discount) * 0.03) : 0
+    var net = r2(premium + discount + adj), fee = 25, tax = r2(net * 0.025)
+    return { product: sub.data.product, lines: lines, discPct: discPct, discLabel: o.discLabel || 'Discount', discount: discount, adjustment: adj, premium: net, fee: fee, tax: tax, total: r2(net + fee + tax), basis: o.basis || [], state: sub.data.info.state, at: new Date().toISOString() }
+  }
+  function secItems(data, s) { var v = (data.risk || {})[s.key]; return s.repeating ? (v || []) : [v || {}] }
+  function lobValidate(sub, step, l) {
+    var e = [], data = sub.data
+    function err(p, m) { e.push({ path: p, msg: m }) }
+    function blank(v) { return v === '' || v == null || (typeof v === 'string' && !v.trim()) }
+    if (step === 1) {
+      l.qual.forEach(function (q) { if (!data.qual[q.key]) err('qual.' + q.key, 'Qualification: "' + q.label + '" must be answered.') })
+    } else if (step >= 3 && step <= 5) {
+      lobSyncCov(sub)
+      l.sections.forEach(function (s) {
+        if (s.step !== step) return
+        var items = secItems(data, s), rp = s.repeating
+        if (rp && items.length < (rp.min || 0)) err('risk.' + s.key, s.title + ': at least ' + rp.min + ' required.')
+        if (rp && rp.max && items.length > rp.max) err('risk.' + s.key, s.title + ': at most ' + rp.max + ' allowed.')
+        items.forEach(function (it, i) {
+          var pre = (rp ? (s.item || s.title) + ' ' + (i + 1) : s.title) + ': '
+          s.fields.forEach(function (f) {
+            var v = it[f.path], p = 'risk.' + s.key + (rp ? '.' + i : '') + '.' + f.path
+            if (f.type === 'check') return
+            if (blank(v)) { if (f.req) err(p, pre + f.label + ' is required.') }
+            else if (f.type === 'select' && f.options.indexOf(v) === -1) err(p, pre + f.label + ' is not a valid choice.')
+            else if (f.validate) { var m = f.validate(v, data, it); if (m) err(p, pre + m) }
+          })
+        })
+      })
+      if (step === 5) l.coverages.forEach(function (c) { if (c.type === 'select' && blank(data.cov[c.key])) err('cov.' + c.key, 'Coverages: ' + c.label + ' is required.') })
+      if (l.validate) (l.validate(sub, step) || []).forEach(function (x) { e.push(x) })
+    }
+    return e
+  }
+  // display rows of the coverages of a policy / submission: [[label, text]]
+  function lobCoverageRows(data) {
+    var l = lobOf({ data: data }), rows = []
+    if (!l) return rows
+    l.coverages.forEach(function (c) {
+      var v = c.type === 'ro' ? c.calc(data.cov, data) : data.cov[c.key]
+      if (c.type === 'check') { if (v) rows.push([c.label, 'Included' + (c.flat ? ' (' + money(c.flat) + ' / 12 months)' : '')]); return }
+      rows.push([c.label, c.money && v !== '' && v != null ? money(v) : String(v == null ? '' : v)])
+    })
+    return rows
+  }
+  function claimPlan(f, pol) {
+    var l = lobOf(pol), cov = coverageFor(pol, f.lossType), a = db.accounts.filter(function (x) { return x.id === pol.acct })[0]
+    return { cov: cov, items: cov.ok ? l.claim.exposures(f, pol.data, { insured: acctName(a), cov: cov }) : [] }
+  }
+  function cancelReasons(pol) {
+    var l = lobOf(pol)
+    return l && l.cancelReasons ? l.cancelReasons : ['Insured request', 'Sold vehicle', 'Non-payment', 'Underwriting reason', 'Fraud']
+  }
+  LOBS[AUTO] = { name: AUTO, code: 'PA', blurb: 'Private passenger vehicles, up to 4 drivers and 4 vehicles', stepNames: ['Drivers', 'Vehicles', 'Coverages'], builtin: true, claim: { lossTypes: LOSS_TYPES } }
+
   return {
+    LOBS: LOBS, registerLob: registerLob, lobOf: lobOf, stepNames: stepNames, setProduct: setProduct, lobSyncCov: lobSyncCov, lobCovEdited: lobCovEdited, lobQuote: lobQuote,
+    lobCoverageRows: lobCoverageRows, claimPlan: claimPlan, cancelReasons: cancelReasons, secItems: secItems, blankItem: blankItem, AUTO: AUTO,
     jobBindCheck: jobBindCheck, openJob: openJob, newJob: newJob, changeCheck: changeCheck, renewCheck: renewCheck, rateChange: rateChange, applyChange: applyChange, renewalPolicy: renewalPolicy, addNote: addNote,
     PLANS: PLANS, METHODS: METHODS, clockOffset: clockOffset, setClock: setClock, billingDate: billingDate, buildBilling: buildBilling, billingView: billingView,
     validateBillingPayment: validateBillingPayment, addBillingPayment: addBillingPayment, reversePayment: reversePayment, validateRefund: validateRefund, issueRefund: issueRefund, reinstateCheck: reinstateCheck, reinstate: reinstate, runBatch: runBatch,

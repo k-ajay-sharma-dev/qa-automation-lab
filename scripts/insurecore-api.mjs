@@ -23,7 +23,13 @@
 //   POST   /accounts                                 auth · 201 account · 422 VALIDATION_FAILED · 409 DUPLICATE_ACCOUNT
 //   GET    /accounts?lastName=&state=                auth · 200 { data: [account] }
 //   GET    /accounts/{id}                            auth · 200 · 404 ACCOUNT_NOT_FOUND
-//   POST   /submissions                              auth · { accountId, data? } -> 201 submission (+ Location)
+//   GET    /products                                 auth · 200 { data: [{ name, code, description, lossTypes }] }  (Personal Auto, Homeowners, ...)
+//   POST   /submissions                              auth · { accountId, product?, data? } -> 201 submission (+ Location). product defaults to "Personal Auto".
+//                                                    For a non-auto product (for example "Homeowners") data carries { qualification: { <key>: "Yes"|"No" },
+//                                                    policyInfo, risk: { <section>: { <field>: value } }, coverages: { <key>: value } } (no drivers / vehicles);
+//                                                    the quote has ratingBasis and risks instead of ratedDriver and vehicles. PATCH takes the same parts.
+//                                                    Claims on such a policy take lossType, lossDate and the LOB fields (Homeowners: areaOfHome,
+//                                                    includePersonalProperty, includeLossOfUse, injuries, thirdPartyName) instead of driver and vehicle.
 //   GET    /submissions/{id}      PATCH /submissions/{id}   (PATCH merges the parts you send; arrays are replaced)
 //   POST   /submissions/{id}/quote                   200 quote · 422 VALIDATION_FAILED (step errors) · 422 NOT_ELIGIBLE (Block Quote issue)
 //   POST   /submissions/{id}/approval-requests       { issueKey } -> 201 (Producer asks the Underwriter)
@@ -52,7 +58,7 @@
 //   POST   /claims/{number}/payments/{id}/decision   Supervisor · { approved: true|false } -> 200 claim
 //   POST   /claims/{number}/closure                  Adjuster or Supervisor -> 200 claim · 422 CANNOT_CLOSE
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { randomUUID } from 'node:crypto'
@@ -63,7 +69,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // ---- the business rules are the web app's rules: load ic-core.js with an in-memory localStorage
 const mem = new Map()
 globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) }
-const IC = new Function(readFileSync(join(root, 'public', 'practice-site', 'insurecore', 'ic-core.js'), 'utf8') + '\n;return IC')()
+// the line of business definitions (ic-lob-*.js, for example Homeowners) are loaded right after the core, like in app.html
+const icDir = join(root, 'public', 'practice-site', 'insurecore')
+const lobFiles = readdirSync(icDir).filter((f) => /^ic-lob-.*\.js$/.test(f)).sort()
+const IC = new Function(readFileSync(join(icDir, 'ic-core.js'), 'utf8') + '\n' + lobFiles.map((f) => readFileSync(join(icDir, f), 'utf8')).join('\n') + '\n;return IC')()
 const tokens = new Map()
 function resetAll() {
   mem.clear(); tokens.clear(); IC.reset(); IC.setClock(0); IC.setDefects({ mode: 'off', ids: [] })
@@ -151,7 +160,8 @@ function createAccount(b) {
 
 // submission data in/out
 function applyData(sub, d = {}) {
-  const x = sub.data
+  const x = sub.data, lob = IC.lobOf(sub)
+  if (lob) return applyLobData(sub, lob, d)
   if (d.qualification) for (const k of ['cancelled', 'commercial', 'dui']) if (d.qualification[k] !== undefined) x.qual[k] = str(d.qualification[k])
   if (d.policyInfo) {
     const i = d.policyInfo
@@ -169,7 +179,44 @@ function applyData(sub, d = {}) {
     for (const [k, to] of [['uninsuredMotorist', 'um'], ['rental', 'rental'], ['roadside', 'roadside']]) if (c[k] !== undefined) t[to] = !!c[k]
   }
 }
+// non-auto products: qualification answers, policyInfo, risk sections and coverages are generic (see the LOB contract in ic-core.js)
+function applyLobData(sub, lob, d) {
+  const x = sub.data
+  if (d.qualification) for (const q of lob.qual) if (d.qualification[q.key] !== undefined) x.qual[q.key] = str(d.qualification[q.key])
+  if (d.policyInfo) {
+    const i = d.policyInfo
+    if (i.effectiveDate !== undefined) x.info.eff = isoToUi(i.effectiveDate)
+    for (const [k, to] of [['term', 'term'], ['state', 'state'], ['paymentPlan', 'plan'], ['priorInsurer', 'priorInsurer'], ['priorYears', 'priorYears']]) if (i[k] !== undefined) x.info[to] = str(i[k])
+  }
+  if (d.producer !== undefined) x.producer = str(d.producer)
+  if (d.risk) {
+    for (const s of lob.sections) {
+      const v = d.risk[s.key]
+      if (v === undefined) continue
+      const conv = (r) => { const o = IC.blankItem(s); for (const f of s.fields) if (r[f.path] !== undefined) o[f.path] = f.type === 'check' ? !!r[f.path] : str(r[f.path]); return o }
+      if (s.repeating) { if (Array.isArray(v)) x.risk[s.key] = v.map(conv) }
+      else if (v && typeof v === 'object') x.risk[s.key] = conv({ ...x.risk[s.key], ...v })
+    }
+  }
+  if (d.coverages) {
+    for (const c of lob.coverages) {
+      if (c.type === 'ro' || d.coverages[c.key] === undefined) continue
+      x.cov[c.key] = c.type === 'check' ? !!d.coverages[c.key] : str(d.coverages[c.key])
+      if (c.auto) { if (x.cov[c.key] === '') delete x.cov['_' + c.key]; else IC.lobCovEdited(sub, c.key) }
+    }
+  }
+  IC.lobSyncCov(sub)
+}
 function dataView(x) {
+  const lob = IC.lobOf({ data: x })
+  if (lob) {
+    return {
+      qualification: { ...x.qual },
+      policyInfo: { effectiveDate: uiToIso(x.info.eff), term: x.info.term, state: x.info.state, paymentPlan: x.info.plan, priorInsurer: x.info.priorInsurer || undefined, priorYears: x.info.priorYears || undefined },
+      risk: JSON.parse(JSON.stringify(x.risk)),
+      coverages: Object.fromEntries(lob.coverages.map((c) => [c.key, c.type === 'ro' ? c.calc(x.cov, x) : x.cov[c.key]])),
+    }
+  }
   return {
     qualification: { cancelled: x.qual.cancelled, commercial: x.qual.commercial, dui: x.qual.dui },
     policyInfo: { effectiveDate: uiToIso(x.info.eff), term: x.info.term, state: x.info.state, paymentPlan: x.info.plan, priorInsurer: x.info.priorInsurer || undefined, priorYears: x.info.priorYears || undefined },
@@ -179,15 +226,19 @@ function dataView(x) {
   }
 }
 function quoteView(q) {
+  if (q.basis) {
+    return { product: q.product, renewalAdjustment: q.adjustment || 0, change: q.change ? { effectiveDate: q.change.date, currentPremium: q.change.current, newPremium: q.change.newPremium, difference: q.change.difference, remainingDays: q.change.remainingDays, totalDays: q.change.totalDays, proratedChange: q.change.prorated, surcharge: q.change.tax, totalChange: q.change.total } : undefined, state: q.state,
+      ratingBasis: q.basis.map((b) => ({ name: b[0], value: b[1] })), risks: q.lines.map((v) => ({ description: v.vehicle, coverages: v.parts.map((p) => ({ name: p[0], premium: p[1] })), premium: v.total })), discount: q.discount, premium: q.premium, policyFee: q.fee, surcharge: q.tax, totalCost: q.total }
+  }
   return { renewalAdjustment: q.adjustment || 0, change: q.change ? { effectiveDate: q.change.date, currentPremium: q.change.current, newPremium: q.change.newPremium, difference: q.change.difference, remainingDays: q.change.remainingDays, totalDays: q.change.totalDays, proratedChange: q.change.prorated, surcharge: q.change.tax, totalChange: q.change.total } : undefined, state: q.state, ratedDriver: q.ratedDriver, driverFactor: q.factor, vehicles: q.lines.map((v) => ({ vehicle: v.vehicle, coverages: v.parts.map((p) => ({ name: p[0], premium: p[1] })), premium: v.total })), multiCarDiscount: q.discount, premium: q.premium, policyFee: q.fee, surcharge: q.tax, totalCost: q.total }
 }
 function submissionView(s) {
-  return { id: s.id, kind: s.kind || 'New Business', policyNumber: s.polId ? db().policies.find((x) => x.id === s.polId).number : undefined, accountId: s.acct, status: s.status, data: dataView(s.data), underwritingIssues: IC.uwIssues(s).map((i) => ({ key: i.key, type: i.sev, message: i.msg, approvalRequested: i.requested, approved: i.approved })), quote: s.quote ? quoteView(s.quote) : null }
+  return { id: s.id, product: s.data.product, kind: s.kind || 'New Business', policyNumber: s.polId ? db().policies.find((x) => x.id === s.polId).number : undefined, accountId: s.acct, status: s.status, data: dataView(s.data), underwritingIssues: IC.uwIssues(s).map((i) => ({ key: i.key, type: i.sev, message: i.msg, approvalRequested: i.requested, approved: i.approved })), quote: s.quote ? quoteView(s.quote) : null }
 }
 function invalidatePlan(s) { if (s.quote) { s.quote = null; s.status = 'Draft' } }
 
 function policyView(p) {
-  return { number: p.number, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, renewalOf: p.renewalOf ? db().policies.find((x) => x.id === p.renewalOf).number : null, renewedBy: p.renewedBy ? db().policies.find((x) => x.id === p.renewedBy).number : null, openJob: IC.openJob(p) ? IC.openJob(p).id : null, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
+  return { number: p.number, product: p.data.product, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, renewalOf: p.renewalOf ? db().policies.find((x) => x.id === p.renewalOf).number : null, renewedBy: p.renewedBy ? db().policies.find((x) => x.id === p.renewedBy).number : null, openJob: IC.openJob(p) ? IC.openJob(p).id : null, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
 }
 function billingView(p) {
   const asOf = IC.billingDate(), v = IC.billingView(p, asOf)
@@ -197,7 +248,7 @@ function billingView(p) {
 }
 function claimView(c) {
   const t = IC.claimTotals(c)
-  return { number: c.number, status: c.status, policyNumber: db().policies.find((p) => p.id === c.pol).number, lossDate: c.lossDate, lossType: c.lossType, atFault: c.atFault, injuries: c.injuries, escalated: c.escalated,
+  return { number: c.number, status: c.status, product: c.product || 'Personal Auto', details: c.extra ? Object.fromEntries(c.extra.map((r) => [r[0], r[1]])) : undefined, policyNumber: db().policies.find((p) => p.id === c.pol).number, lossDate: c.lossDate, lossType: c.lossType, atFault: c.atFault, injuries: c.injuries, escalated: c.escalated,
     totals: { reserve: t.reserve, paid: t.paid, pending: t.pending, remaining: t.remaining },
     exposures: c.exposures.map((e) => ({ number: e.n, type: e.type, claimant: e.claimant, coverage: e.cov, deductible: e.ded, deductibleLeft: e.dedLeft, reserve: e.reserve, paid: e.paid, status: e.status })),
     payments: c.payments.map((p) => ({ id: p.id, exposure: p.exp, payee: p.payee, type: p.kind, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, createdBy: p.by })) }
@@ -252,12 +303,14 @@ route('GET', '/accounts', ({ req, url }) => {
 })
 route('GET', '/accounts/{id}', ({ req, m }) => { auth(req); return { status: 200, body: accountView(account(m[1])) } })
 
+route('GET', '/products', ({ req }) => { auth(req); return { status: 200, body: { data: Object.values(IC.LOBS).map((l) => ({ name: l.name, code: l.code, description: l.blurb, lossTypes: l.claim.lossTypes })) } } })
 route('POST', '/submissions', async ({ req }) => {
   auth(req, ['Producer', 'Underwriter', 'Administrator'])
   const b = await readJson(req)
   if (!Number.isInteger(b.accountId)) throw err(400, 'VALIDATION_FAILED', 'accountId is required', [{ field: 'accountId', message: 'must be an integer' }])
   const a = account(b.accountId)
-  const s = IC.blankSub(a); s.id = IC.nextId('sub'); s.acct = a.id
+  if (b.product !== undefined && !IC.LOBS[b.product]) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', [{ field: 'product', message: 'product must be one of ' + Object.keys(IC.LOBS).join(', ') }])
+  const s = IC.blankSub(a, b.product || undefined); s.id = IC.nextId('sub'); s.acct = a.id
   applyData(s, b.data); db().submissions.push(s); IC.save()
   return { status: 201, body: submissionView(s), headers: { Location: `/api/v1/submissions/${s.id}` } }
 })
@@ -441,10 +494,15 @@ route('POST', '/claims', async ({ req }) => {
   const b = await readJson(req)
   const p = db().policies.find((x) => x.number === String(b.policyNumber || '').toUpperCase())
   if (!p) throw err(404, 'POLICY_NOT_FOUND', `Policy ${b.policyNumber} not found`)
+  const lob = IC.lobOf(p)
   const di = Number(b.driver) - 1, vi = Number(b.vehicle) - 1
-  const d = p.data.drivers[di], v = p.data.vehicles[vi]
+  const d = lob ? null : p.data.drivers[di], v = lob ? null : p.data.vehicles[vi]
   const f = { lossDate: isoToUi(b.lossDate), lossType: str(b.lossType), cause: str(b.cause), location: str(b.location), atFault: str(b.atFault), injuries: str(b.injuries), police: str(b.policeReport), desc: str(b.description),
     driver: d ? `${di + 1} - ${d.first} ${d.last}` : '', vehicle: v ? `${vi + 1} - ${v.year} ${v.make} ${v.model}` : '', reportedBy: str(b.reportedBy), reporter: str(b.reporterName), thirdParty: str(b.thirdPartyName) }
+  if (lob) {
+    for (const fd of lob.claim.fields) { const raw = b[fd.api || fd.path]; if (raw !== undefined) f[fd.path] = fd.type === 'check' ? !!raw : str(raw) }
+    if (!f.location && lob.claim.location) f.location = lob.claim.location(p.data)
+  }
   const errs = IC.validateFnol(f, p)
   if (errs.length) throw validationFailed(errs)
   const lc = IC.lossCheck(p, IC.parseDate(f.lossDate))
