@@ -9,7 +9,7 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto, releases 1 (policy), 2 (claims) and 3 (billing) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p>Personal Auto, releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
   <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>bill1</code> (Billing Clerk), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
@@ -166,6 +166,35 @@
     <tr><td class="rid">DEL-6</td><td>A loss with a loss date in the lapse is not covered (see the claims coverage check). A loss after the reinstatement is covered again.</td></tr>
   </table>
 
+  <h2>11. REST API (release 4)</h2>
+  <p>The same rules are available as a REST API for API testing and for setting up test data quickly. Start it with <code>npm run api:insurecore</code> in the project folder. Base URL <code>http://localhost:5182/api/v1</code>. Its data is separate from the web application's data (the API keeps its own data in the server's memory) and <code>POST /reset</code> restores the seed.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">API-1</td><td>All calls except health, reset, login, clock (read) and defects (read) need <code>Authorization: Bearer &lt;token&gt;</code> from <code>POST /auth/login</code>. A missing or wrong token gives 401. A valid token of a role that may not do the call gives 403 FORBIDDEN (same role rules as the web application).</td></tr>
+    <tr><td class="rid">API-2</td><td>Errors always have the shape <code>{ "error": { "code", "message", "details": [{ "field", "message" }] } }</code>. Validation failures are 422 VALIDATION_FAILED with one detail per field; unknown ids are 404; a state conflict is 409.</td></tr>
+    <tr><td class="rid">API-3</td><td>Every business rule in sections 2 to 10 gives the same result through the API as through the web application: the same Total Cost for the same data, the same underwriting issues, the same payment routing, the same delinquency timeline.</td></tr>
+    <tr><td class="rid">API-4</td><td>Dates are ISO (YYYY-MM-DD) in the API. Creating a resource returns 201 with a <code>Location</code> header.</td></tr>
+    <tr><td class="rid">API-5</td><td><code>PUT /clock</code> moves the billing date and <code>POST /billing/batch-runs</code> (Administrator) runs the billing batch, so a delinquency timeline can be tested in seconds. <code>PUT /defects</code> switches seeded defects on (all, a hidden mystery set per area, or a list), exactly like the Test Lab.</td></tr>
+  </table>
+  <div class="tip">Endpoint list: see the comment at the top of <code>scripts/insurecore-api.mjs</code>. The lessons in the <b>Insurance Lab</b> section of the app walk through the API step by step.</div>
+
+  <h2>12. Policy change, renewal, notes and activities (release 5)</h2>
+  <p>Both jobs open the same wizard as a new submission, starting at Policy Info with the data of the policy copied in. The left menu lists only the steps that apply. Effective Date, Term and Base State are read only; the Payment Plan can be changed on a renewal only.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CHG-1</td><td><b>Start.</b> <i>Actions &gt; Change Policy</i> needs an In Force policy with no other job open on it. The Change Effective Date is required (MM/DD/YYYY), not before the policy effective date, before the expiration date, and within 30 days of the billing date in both directions. A description is required.</td></tr>
+    <tr><td class="rid">CHG-2</td><td><b>Rating.</b> The risk is rated for the whole term with the new data. Difference = new premium before fees - current premium before fees. <b>Prorated change</b> = difference x days from the change date to expiration / days in the term. Surcharge 2.5% of the prorated change. <b>Total change</b> = prorated change + surcharge. No policy fee is added.</td></tr>
+    <tr><td class="rid">CHG-3</td><td>Underwriting rules (section 5) apply to the changed data. Block Quote stops the quote, Block Bind needs approval, as for a submission.</td></tr>
+    <tr><td class="rid">CHG-4</td><td><b>Issue Change</b> (after confirmation) updates the policy data, adds the total change to the policy premium and writes a Transactions line. A positive amount becomes an invoice "Policy change" billed at once; a negative amount becomes a credit on the billing account.</td></tr>
+    <tr><td class="rid">REN-1</td><td><i>Actions &gt; Renew Policy</i> is allowed for an In Force policy that is not yet renewed, no earlier than <b>60 days before expiration</b> (counted from the billing date) and not after expiration.</td></tr>
+    <tr><td class="rid">REN-2</td><td>The renewal term starts on the expiration date of the policy. Rating is the normal rating plus a <b>3% renewal rate adjustment</b> on the premium after the multi-car discount. Fee and surcharge follow (RAT-8).</td></tr>
+    <tr><td class="rid">REN-3</td><td>Bind Only or Issue Renewal creates a new policy period with the number <b>&lt;old number&gt;-02</b> (-03 and so on for later terms), links both policies to each other, and a new billing account on the chosen plan.</td></tr>
+    <tr><td class="rid">NOT-1</td><td>Accounts, policies and claims have <b>Notes</b>: topic, subject (required), note text (required), author and date. Newest first.</td></tr>
+    <tr><td class="rid">ACT-1</td><td>The Desktop shows <b>My Activities</b> by role: Producer, submissions to complete and policies due for renewal; Underwriter, issues waiting for approval; Claims Supervisor, payments to approve and injury claims to review; Billing Clerk, past-due accounts and pending cancellations. Open change and renewal jobs show for every role.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Policy PA0005001 (TX, premium before fees $480.00, 365 day term). On day 30 a second 2022 vehicle is added. New premium before fees: 2 x 480.00 = 960.00, less 5% = 912.00. Difference 432.00. Days remaining 335 of 365: 432.00 x 335 / 365 = <b>396.49</b>. Surcharge 9.91. <b>Total change $406.40</b>. Renewal of the same policy: 912.00 x 1.03 = 939.36, plus policy fee 25.00 and surcharge 23.48 (2.5% of 939.36) = <b>$987.84</b>.</div>
+  <p class="muted">Policy change, renewal, notes and activities are available in the web application. The REST API (section 11) does not offer them in this release.</p>
+
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>
   <ol>
@@ -186,6 +215,7 @@
     <li>Billing schedules: bind one policy on each plan and check every invoice amount and due date against BIL-1 to BIL-5 with a calculator.</li>
     <li>Delinquency timeline: move the billing date to each of day 0, 5, 6, 10, 11 and 21 after a due date and run the batch each time. Write down what you expect first.</li>
     <li>Payments: pay less, exactly, and more than the balance; pay with each method with a good and a bad reference; reverse a payment and check the fee; refund more than the credit.</li>
+    <li>Change and renewal: add a vehicle on day 1, mid-term and on the last day; remove a vehicle (a credit); try to renew too early; compare the renewal total with a hand calculation.</li>
     <li>Cross-module: cancel for non-payment, then file claims with loss dates before the cancellation, during the lapse and after reinstatement.</li>
   </ul>
   <h3>Defect report template</h3>
@@ -197,7 +227,7 @@
     <tr><th>Actual</th><td>What the application did, with a screenshot</td></tr>
     <tr><th>Severity / priority</th><td>Business impact, how likely users meet it</td></tr>
   </table>
-  <p class="muted">Automation (Selenium, Playwright, API) exercises for this application are added in later releases of the course. The element ids in the application are stable and follow a long, screen-qualified pattern on purpose.</p>
+  <p class="muted">Automation exercises for this application (Selenium page objects, BDD, RestAssured) are in the <b>Insurance Lab</b> section of the app. The element ids in the application are stable and follow a long, screen-qualified pattern on purpose.</p>
 </div>
 </body>
 </html>

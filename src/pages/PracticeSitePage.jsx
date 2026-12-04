@@ -57,6 +57,18 @@ export default function PracticeSitePage() {
               <a href="#/cheatsheets/restassured">RestAssured cheat sheet</a>.
             </span>
           </div>
+          <div className="site-note small">
+            <strong>InsureCore REST API (insurance lab)</strong>
+            <span className="muted">
+              Same business rules as the InsureCore web app. In the project folder run <code>npm run api:insurecore</code>, then use base URI:
+            </span>
+            <pre className="code-block">{`RestAssured.baseURI = "http://localhost:5182/api/v1";`}</pre>
+            <span className="muted">
+              Log in as agent1, uw1, adj1, sup1, bill1 or admin1 (password Test@123). Accounts, submissions, quote, bind, claims, billing, a
+              movable billing date and a defect switch are available. The API keeps its own data in memory; <code>POST /reset</code> restores the
+              seed. Endpoint list: top of <code>scripts/insurecore-api.mjs</code> and the lessons in the Insurance Lab section.
+            </span>
+          </div>
         </div>
         <div className="site-preview">
           <div className="site-bar">

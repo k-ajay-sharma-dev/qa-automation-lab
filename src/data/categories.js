@@ -50,6 +50,12 @@ export const CATEGORIES = [
     blurb: 'Modern UI automation with Playwright and TypeScript: locators, auto-waiting, fixtures, Page Object Model, Cucumber and CI.',
   },
   {
+    slug: 'insurance',
+    eyebrow: 'insurance domain · ui · api',
+    label: 'Insurance Lab (InsureCore)',
+    blurb: 'Test a Guidewire-style insurance system: read business rules, design test cases, automate the quote and bind wizard, claims and billing through the UI and the REST API.',
+  },
+  {
     slug: 'debugging',
     eyebrow: 'real-time · diagnose · fix',
     label: 'Debugging Clinic',

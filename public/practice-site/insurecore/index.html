@@ -35,7 +35,7 @@
   </div>
   <script src="ic-core.js"></script>
   <script>
-    if (IC.currentUser()) location.replace('app.html#/desktop')
+    // the login page always shows the form (a stored session must not hide it from locator exercises)
     document.getElementById('LoginScreen-LoginDV').addEventListener('submit', function (e) {
       e.preventDefault()
       var r = IC.login(document.getElementById('Login-LoginScreen-LoginDV-username').value, document.getElementById('Login-LoginScreen-LoginDV-password').value)

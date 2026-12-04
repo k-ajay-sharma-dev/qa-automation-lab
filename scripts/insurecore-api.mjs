@@ -1,0 +1,463 @@
+// InsureCore PolicyHub practice REST API: the system under test for the "Insurance Domain Lab" section.
+// Zero dependencies (node:http only). Start it with:   npm run api:insurecore      (http://localhost:5182/api/v1)
+//
+// It runs the SAME business rules as the InsureCore web app (rating, underwriting, claims, billing): this file loads
+// public/practice-site/insurecore/ic-core.js and puts a REST skin on it. Data lives in memory on the server and is reset
+// to the same seed on every start and on POST /api/v1/reset. It is separate from the browser data of the web app.
+//
+// Conventions
+//   * JSON in, JSON out. CORS is open. Dates are ISO 8601 (YYYY-MM-DD). Money is a JSON number with 2 decimals.
+//   * Errors: { "error": { "code": "VALIDATION_FAILED", "message": "...", "details": [{ "field": "drivers[0].dateOfBirth", "message": "..." }] } }
+//   * Auth: POST /auth/login returns a token; send  Authorization: Bearer <token>
+//   * Users (password Test@123): agent1 Producer, uw1 Underwriter, adj1 Adjuster, sup1 Claims Supervisor,
+//                                bill1 Billing Clerk, admin1 Administrator, locked1 (always 403)
+//
+// Endpoints (all under /api/v1)
+//   GET    /health                                   200 { status: "UP" }
+//   POST   /reset                                    200 { status: "RESET" }   restores seed data, clock 0, defects off, drops tokens
+//   POST   /auth/login                               { username, password } -> 200 { token, user } · 400 · 401 INVALID_CREDENTIALS · 403 USER_LOCKED
+//   GET    /defects                                  200 { mode, count, ids? }  (ids hidden in mystery mode)
+//   PUT    /defects                                  { mode: "off" | "all" | "mystery", area?: "Policy"|"Claims"|"Billing", count?: 5 } or { mode: "ids", ids: ["D01"] }
+//   GET    /defects/answer-key                       200 the full defect catalogue (spoilers)
+//   GET    /clock    PUT /clock                      { offsetDays } -> 200 { offsetDays, billingDate }   (the billing date)
+//   POST   /accounts                                 auth · 201 account · 400 VALIDATION_FAILED · 409 DUPLICATE_ACCOUNT
+//   GET    /accounts?lastName=&state=                auth · 200 { data: [account] }
+//   GET    /accounts/{id}                            auth · 200 · 404 ACCOUNT_NOT_FOUND
+//   POST   /submissions                              auth · { accountId, data? } -> 201 submission (+ Location)
+//   GET    /submissions/{id}      PATCH /submissions/{id}   (PATCH merges the parts you send; arrays are replaced)
+//   POST   /submissions/{id}/quote                   200 quote · 422 VALIDATION_FAILED (step errors) · 422 NOT_ELIGIBLE (Block Quote issue)
+//   POST   /submissions/{id}/approval-requests       { issueKey } -> 201 (Producer asks the Underwriter)
+//   POST   /submissions/{id}/approvals               { issueKey } -> 201 · 403 FORBIDDEN unless Underwriter
+//   POST   /submissions/{id}/bind                    { issue?: true } -> 201 policy · 422 NOT_QUOTED | UW_APPROVAL_REQUIRED
+//   GET    /policies/{number}                        200 policy · 404 POLICY_NOT_FOUND
+//   POST   /policies/{number}/cancellation-quotes    { date, source } -> 200 refund preview
+//   POST   /policies/{number}/cancellations          { reason, source, date } -> 201 policy · 422 VALIDATION_FAILED
+//   GET    /policies/{number}/billing                200 { plan, state, totals, invoices, payments, refunds, events }
+//   POST   /policies/{number}/payments               Billing Clerk · { amount, method, reference?, receivedDate? } -> 201 · 403 · 422
+//   POST   /policies/{number}/payments/{id}/reversal Billing Clerk · { reason } -> 200
+//   POST   /policies/{number}/refunds                Billing Clerk · { amount, method } -> 201 · 422
+//   POST   /policies/{number}/reinstatement          Billing Clerk -> 200 policy · 422
+//   POST   /billing/batch-runs                       Administrator -> 200 { billingDate, actions: [...] }
+//   POST   /claims                                   Adjuster or Supervisor · see body in the lessons -> 201 claim · 422 COVERAGE_NOT_VERIFIED
+//   GET    /claims/{number}                          200 claim with exposures, payments and totals
+//   PUT    /claims/{number}/exposures/{n}/reserve    { amount, reason } -> 200 claim · 422
+//   POST   /claims/{number}/exposures/{n}/payments   { payee, type: "Partial"|"Final", grossAmount } -> 201 payment · 422
+//   POST   /claims/{number}/payments/{id}/decision   Supervisor · { approved: true|false } -> 200 claim
+//   POST   /claims/{number}/closure                  Adjuster or Supervisor -> 200 claim · 422 CANNOT_CLOSE
+import { createServer } from 'node:http'
+import { readFileSync } from 'node:fs'
+import { join, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { randomUUID } from 'node:crypto'
+
+const PORT = Number(process.env.PORT_INSURECORE) || 5182
+const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+
+// ---- the business rules are the web app's rules: load ic-core.js with an in-memory localStorage
+const mem = new Map()
+globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) }
+const IC = new Function(readFileSync(join(root, 'public', 'practice-site', 'insurecore', 'ic-core.js'), 'utf8') + '\n;return IC')()
+const tokens = new Map()
+function resetAll() {
+  mem.clear(); tokens.clear(); IC.reset(); IC.setClock(0); IC.setDefects({ mode: 'off', ids: [] })
+}
+resetAll()
+
+class HttpError extends Error {
+  constructor(status, code, message, details) { super(message); this.status = status; this.code = code; this.details = details }
+}
+const err = (s, c, m, d) => new HttpError(s, c, m, d)
+
+function send(res, status, body, headers = {}) {
+  const json = body === undefined ? '' : JSON.stringify(body)
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS', ...headers })
+  res.end(json)
+}
+async function readJson(req) {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const raw = Buffer.concat(chunks).toString('utf8').trim()
+  if (!raw) return {}
+  try { return JSON.parse(raw) } catch { throw err(400, 'INVALID_JSON', 'The request body is not valid JSON') }
+}
+function auth(req, roles) {
+  const h = req.headers.authorization || ''
+  const u = tokens.get(h.replace(/^Bearer\s+/i, ''))
+  if (!u) throw err(401, 'UNAUTHORIZED', 'A valid Bearer token is required')
+  if (roles && !roles.includes(u.role)) throw err(403, 'FORBIDDEN', `Role ${u.role} is not allowed to do this. Required: ${roles.join(' or ')}`)
+  return u
+}
+
+// ---- mapping between the API (ISO dates, readable names) and the web app's record shapes
+const isoToUi = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? IC.fmtDate(v) : v == null ? '' : String(v))
+const uiToIso = (v) => IC.parseDate(v) || v
+const str = (v) => (v == null ? '' : String(v))
+const FIELD = { first: 'firstName', last: 'lastName', dob: 'dateOfBirth', lic: 'licenseNumber', licState: 'licenseState', yrs: 'yearsLicensed', eff: 'effectiveDate', cost: 'costNew', mileage: 'annualMileage', zip: 'garagingZip', desc: 'description', addr: 'street', lossDate: 'lossDate', police: 'policeReport', reporter: 'reporterName', thirdParty: 'thirdPartyName' }
+function fieldName(path, prefix = '') {
+  const parts = path.split('.')
+  const out = parts.map((p, i) => (/^\d+$/.test(p) ? `[${p}]` : (i ? '.' : '') + (FIELD[p] || p))).join('')
+  return (prefix ? prefix + '.' : '') + out.replace(/\.\[/g, '[')
+}
+const apiMsg = (m) => m.replace(/MM\/DD\/YYYY/g, 'YYYY-MM-DD')
+const detailsFrom = (errs, prefix) => errs.map((e) => ({ field: fieldName(e.path, prefix), message: apiMsg(e.msg) }))
+function validationFailed(errs, prefix) { return err(422, 'VALIDATION_FAILED', 'The request has validation errors', detailsFrom(errs, prefix)) }
+
+const db = () => IC.load()
+const find = (list, id) => list.find((x) => String(x.id) === String(id))
+const account = (id) => find(db().accounts, id) || (() => { throw err(404, 'ACCOUNT_NOT_FOUND', `Account ${id} not found`) })()
+const policyBy = (n) => db().policies.find((p) => p.number === String(n).toUpperCase()) || (() => { throw err(404, 'POLICY_NOT_FOUND', `Policy ${n} not found`) })()
+const claimBy = (n) => db().claims.find((c) => c.number === String(n).toUpperCase()) || (() => { throw err(404, 'CLAIM_NOT_FOUND', `Claim ${n} not found`) })()
+const submissionBy = (id) => find(db().submissions, id) || (() => { throw err(404, 'SUBMISSION_NOT_FOUND', `Submission ${id} not found`) })()
+const money = (n) => Math.round(n * 100) / 100
+
+function accountView(a) {
+  return { id: a.id, type: a.type, firstName: a.first || undefined, lastName: a.last || undefined, companyName: a.company || undefined, dateOfBirth: a.dob ? uiToIso(a.dob) : undefined, address: { street: a.addr, city: a.city, state: a.state, zip: a.zip }, phone: a.phone || undefined, email: a.email || undefined }
+}
+function createAccount(b) {
+  const f = { type: b.type || 'Person', first: str(b.firstName).trim(), last: str(b.lastName).trim(), company: str(b.companyName).trim(), dob: isoToUi(b.dateOfBirth), addr: str(b.address?.street).trim(), city: str(b.address?.city).trim(), state: str(b.address?.state), zip: str(b.address?.zip), phone: str(b.phone), email: str(b.email) }
+  const e = []
+  const bad = (p, m) => e.push({ field: p, message: m })
+  if (!['Person', 'Company'].includes(f.type)) bad('type', 'type must be Person or Company')
+  if (f.type === 'Person') {
+    if (!f.first) bad('firstName', 'firstName is required')
+    if (!f.last) bad('lastName', 'lastName is required')
+    const d = IC.parseDate(f.dob)
+    if (!f.dob) bad('dateOfBirth', 'dateOfBirth is required')
+    else if (!d) bad('dateOfBirth', 'dateOfBirth must be an ISO date YYYY-MM-DD')
+    else if (d > IC.today()) bad('dateOfBirth', 'dateOfBirth cannot be in the future')
+  } else if (!f.company) bad('companyName', 'companyName is required for a Company')
+  if (!f.addr) bad('address.street', 'street is required')
+  if (!f.city) bad('address.city', 'city is required')
+  if (!f.state || !IC.STATES[f.state]) bad('address.state', 'state is required and must be one of ' + Object.keys(IC.STATES).join(', '))
+  if (!/^\d{5}$/.test(f.zip)) bad('address.zip', 'zip must be 5 digits')
+  if (f.phone && !/^\d{3}-\d{3}-\d{4}$/.test(f.phone)) bad('phone', 'phone must be 555-555-5555')
+  if (f.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)) bad('email', 'email is not valid')
+  if (e.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', e)
+  if (!IC.def('D10')) {
+    const dup = db().accounts.find((a) => (f.type === 'Person' ? a.type === 'Person' && a.first.toLowerCase() === f.first.toLowerCase() && a.last.toLowerCase() === f.last.toLowerCase() && a.dob === f.dob : a.type === 'Company' && a.company.toLowerCase() === f.company.toLowerCase()))
+    if (dup) throw err(409, 'DUPLICATE_ACCOUNT', `A matching account already exists (account ${dup.id})`)
+  }
+  const a = { id: IC.nextId('acct'), type: f.type, first: f.first, last: f.last, company: f.company, dob: f.dob, addr: f.addr, city: f.city, state: f.state, zip: f.zip, phone: f.phone, email: f.email, created: IC.today() }
+  db().accounts.push(a); IC.save()
+  return a
+}
+
+// submission data in/out
+function applyData(sub, d = {}) {
+  const x = sub.data
+  if (d.qualification) for (const k of ['cancelled', 'commercial', 'dui']) if (d.qualification[k] !== undefined) x.qual[k] = str(d.qualification[k])
+  if (d.policyInfo) {
+    const i = d.policyInfo
+    if (i.effectiveDate !== undefined) x.info.eff = isoToUi(i.effectiveDate)
+    for (const [k, to] of [['term', 'term'], ['state', 'state'], ['paymentPlan', 'plan'], ['priorInsurer', 'priorInsurer'], ['priorYears', 'priorYears']]) if (i[k] !== undefined) x.info[to] = str(i[k])
+  }
+  if (d.producer !== undefined) x.producer = str(d.producer)
+  if (Array.isArray(d.drivers)) x.drivers = d.drivers.map((r) => ({ first: str(r.firstName), last: str(r.lastName), dob: isoToUi(r.dateOfBirth), lic: str(r.licenseNumber), licState: str(r.licenseState), yrs: str(r.yearsLicensed), accidents: str(r.accidents ?? 0), violations: str(r.violations ?? 0) }))
+  if (Array.isArray(d.vehicles)) x.vehicles = d.vehicles.map((r) => ({ vin: str(r.vin), year: str(r.year), make: str(r.make), model: str(r.model), cost: str(r.costNew), usage: str(r.usage), mileage: str(r.annualMileage), zip: str(r.garagingZip) }))
+  if (d.coverages) {
+    const c = d.coverages, t = x.cov
+    if (c.liability !== undefined) t.liab = str(c.liability)
+    if (c.collisionDeductible !== undefined) t.coll = str(c.collisionDeductible)
+    if (c.comprehensiveDeductible !== undefined) t.comp = str(c.comprehensiveDeductible)
+    for (const [k, to] of [['uninsuredMotorist', 'um'], ['rental', 'rental'], ['roadside', 'roadside']]) if (c[k] !== undefined) t[to] = !!c[k]
+  }
+}
+function dataView(x) {
+  return {
+    qualification: { cancelled: x.qual.cancelled, commercial: x.qual.commercial, dui: x.qual.dui },
+    policyInfo: { effectiveDate: uiToIso(x.info.eff), term: x.info.term, state: x.info.state, paymentPlan: x.info.plan, priorInsurer: x.info.priorInsurer || undefined, priorYears: x.info.priorYears || undefined },
+    drivers: x.drivers.map((r) => ({ firstName: r.first, lastName: r.last, dateOfBirth: uiToIso(r.dob), licenseNumber: r.lic, licenseState: r.licState, yearsLicensed: r.yrs, accidents: Number(r.accidents), violations: Number(r.violations) })),
+    vehicles: x.vehicles.map((r) => ({ vin: r.vin, year: r.year, make: r.make, model: r.model, costNew: r.cost, usage: r.usage, annualMileage: r.mileage, garagingZip: r.zip })),
+    coverages: { liability: x.cov.liab, collisionDeductible: x.cov.coll, comprehensiveDeductible: x.cov.comp, uninsuredMotorist: x.cov.um, rental: x.cov.rental, roadside: x.cov.roadside },
+  }
+}
+function quoteView(q) {
+  return { state: q.state, ratedDriver: q.ratedDriver, driverFactor: q.factor, vehicles: q.lines.map((v) => ({ vehicle: v.vehicle, coverages: v.parts.map((p) => ({ name: p[0], premium: p[1] })), premium: v.total })), multiCarDiscount: q.discount, premium: q.premium, policyFee: q.fee, surcharge: q.tax, totalCost: q.total }
+}
+function submissionView(s) {
+  return { id: s.id, accountId: s.acct, status: s.status, data: dataView(s.data), underwritingIssues: IC.uwIssues(s).map((i) => ({ key: i.key, type: i.sev, message: i.msg, approvalRequested: i.requested, approved: i.approved })), quote: s.quote ? quoteView(s.quote) : null }
+}
+function invalidatePlan(s) { if (s.quote) { s.quote = null; s.status = 'Draft' } }
+
+function policyView(p) {
+  return { number: p.number, status: p.status, accountId: p.acct, effectiveDate: p.eff, expirationDate: p.exp, term: p.term, paymentPlan: p.billing.plan, totalPremium: p.premium, premiumBeforeFees: p.premiumBeforeFees, pendingCancellation: p.pendingCancel ? { noticeDate: p.pendingCancel.notice, cancellationDate: p.pendingCancel.date } : null, canceled: p.canceled ? { date: p.canceled.date, reason: p.canceled.reason, source: p.canceled.source, refund: p.canceled.refund } : null, lapse: p.lapse }
+}
+function billingView(p) {
+  const asOf = IC.billingDate(), v = IC.billingView(p, asOf)
+  return { billingDate: asOf, plan: p.billing.plan, state: v.state, totals: { charges: v.total, paid: v.paid, balanceDue: v.due, pastDue: v.past, credit: v.credit, cancellationBalanceOwed: v.cancelOwed },
+    invoices: v.invoices.map((i) => ({ number: i.n, type: i.type, description: i.label, billDate: i.billDate, dueDate: i.due, premium: i.premium, fee: i.fee, amount: i.amount, applied: i.applied, remaining: i.remaining, status: i.status })),
+    payments: p.billing.payments.map((x) => ({ id: x.id, receivedDate: x.date, method: x.method, reference: x.ref, amount: x.amount, status: x.status, reason: x.reason || undefined })), refunds: p.billing.refunds, events: p.billing.events }
+}
+function claimView(c) {
+  const t = IC.claimTotals(c)
+  return { number: c.number, status: c.status, policyNumber: db().policies.find((p) => p.id === c.pol).number, lossDate: c.lossDate, lossType: c.lossType, atFault: c.atFault, injuries: c.injuries, escalated: c.escalated,
+    totals: { reserve: t.reserve, paid: t.paid, pending: t.pending, remaining: t.remaining },
+    exposures: c.exposures.map((e) => ({ number: e.n, type: e.type, claimant: e.claimant, coverage: e.cov, deductible: e.ded, deductibleLeft: e.dedLeft, reserve: e.reserve, paid: e.paid, status: e.status })),
+    payments: c.payments.map((p) => ({ id: p.id, exposure: p.exp, payee: p.payee, type: p.kind, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, createdBy: p.by })) }
+}
+
+// ---- routing
+const pathRoutes = []
+const route = (method, pattern, fn) => pathRoutes.push({ method, re: new RegExp('^' + pattern.replace(/\{(\w+)\}/g, '([^/]+)') + '/?$'), fn })
+
+route('GET', '/health', () => ({ status: 200, body: { status: 'UP', service: 'InsureCore practice API', version: '1.0.0' } }))
+route('POST', '/reset', () => { resetAll(); return { status: 200, body: { status: 'RESET' } } })
+route('POST', '/auth/login', async ({ req }) => {
+  const b = await readJson(req)
+  if (!b.username || !b.password) throw err(400, 'VALIDATION_FAILED', 'username and password are required', [{ field: !b.username ? 'username' : 'password', message: 'is required' }])
+  const rec = IC.USERS[b.username]
+  if (!rec || rec.pw !== b.password) throw err(401, 'INVALID_CREDENTIALS', 'The user name or password is incorrect')
+  if (rec.locked) throw err(403, 'USER_LOCKED', 'The account is locked')
+  const token = randomUUID()
+  tokens.set(token, { username: b.username, name: rec.name, role: rec.role })
+  return { status: 200, body: { token, tokenType: 'Bearer', expiresIn: 3600, user: { username: b.username, name: rec.name, role: rec.role } } }
+})
+route('GET', '/defects', () => { const c = IC.enabled(); return { status: 200, body: { mode: c.mode, count: c.ids.length, ...(c.mode === 'mystery' ? {} : { ids: c.ids }) } } })
+route('PUT', '/defects', async ({ req }) => {
+  auth(req)
+  const b = await readJson(req)
+  let cfg
+  if (b.mode === 'off') cfg = { mode: 'off', ids: [] }
+  else if (b.mode === 'all') cfg = { mode: 'all', ids: IC.DEFECTS.map((d) => d.id) }
+  else if (b.mode === 'mystery') cfg = { mode: 'mystery', ids: IC.mysteryPick(Number(b.count) || 5, b.area) }
+  else if (b.mode === 'ids' && Array.isArray(b.ids)) cfg = { mode: 'ids', ids: b.ids.filter((i) => IC.DEFECTS.some((d) => d.id === i)) }
+  else throw err(400, 'VALIDATION_FAILED', 'mode must be off, all, mystery or ids', [{ field: 'mode', message: 'off | all | mystery | ids' }])
+  IC.setDefects(cfg)
+  return { status: 200, body: { mode: cfg.mode, count: cfg.ids.length, ...(cfg.mode === 'mystery' ? {} : { ids: cfg.ids }) } }
+})
+route('GET', '/defects/answer-key', () => ({ status: 200, body: { active: IC.enabled().ids, defects: IC.DEFECTS } }))
+route('GET', '/clock', () => ({ status: 200, body: { offsetDays: IC.clockOffset(), billingDate: IC.billingDate() } }))
+route('PUT', '/clock', async ({ req }) => {
+  auth(req)
+  const b = await readJson(req)
+  if (!Number.isInteger(b.offsetDays) || b.offsetDays < -365 || b.offsetDays > 3650) throw err(400, 'VALIDATION_FAILED', 'offsetDays must be an integer between -365 and 3650', [{ field: 'offsetDays', message: 'integer -365..3650' }])
+  IC.setClock(b.offsetDays)
+  return { status: 200, body: { offsetDays: IC.clockOffset(), billingDate: IC.billingDate() } }
+})
+
+route('POST', '/accounts', async ({ req }) => { auth(req); const a = createAccount(await readJson(req)); return { status: 201, body: accountView(a), headers: { Location: `/api/v1/accounts/${a.id}` } } })
+route('GET', '/accounts', ({ req, url }) => {
+  auth(req)
+  const ln = (url.searchParams.get('lastName') || '').trim(), st = url.searchParams.get('state')
+  const norm = (x) => (IC.def('D09') ? String(x || '') : String(x || '').toLowerCase())
+  const list = db().accounts.filter((a) => (!ln || norm(a.type === 'Company' ? a.company : a.last).includes(norm(ln))) && (!st || a.state === st))
+  return { status: 200, body: { data: list.map(accountView) } }
+})
+route('GET', '/accounts/{id}', ({ req, m }) => { auth(req); return { status: 200, body: accountView(account(m[1])) } })
+
+route('POST', '/submissions', async ({ req }) => {
+  auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const b = await readJson(req)
+  if (!Number.isInteger(b.accountId)) throw err(400, 'VALIDATION_FAILED', 'accountId is required', [{ field: 'accountId', message: 'must be an integer' }])
+  const a = account(b.accountId)
+  const s = IC.blankSub(a); s.id = IC.nextId('sub'); s.acct = a.id
+  applyData(s, b.data); db().submissions.push(s); IC.save()
+  return { status: 201, body: submissionView(s), headers: { Location: `/api/v1/submissions/${s.id}` } }
+})
+route('GET', '/submissions/{id}', ({ req, m }) => { auth(req); return { status: 200, body: submissionView(submissionBy(m[1])) } })
+route('PATCH', '/submissions/{id}', async ({ req, m }) => {
+  auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const s = submissionBy(m[1])
+  if (s.status === 'Bound' || s.status === 'Withdrawn') throw err(409, 'SUBMISSION_CLOSED', `Submission is ${s.status} and cannot be changed`)
+  applyData(s, await readJson(req)); invalidatePlan(s); IC.save()
+  return { status: 200, body: submissionView(s) }
+})
+route('POST', '/submissions/{id}/quote', ({ req, m }) => {
+  auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const s = submissionBy(m[1])
+  if (s.status === 'Bound' || s.status === 'Withdrawn') throw err(409, 'SUBMISSION_CLOSED', `Submission is ${s.status}`)
+  const errs = IC.validateAll(s, 5)
+  if (errs.length) throw validationFailed(errs)
+  const blockers = IC.uwIssues(s).filter((i) => i.sev === 'Block Quote')
+  if (blockers.length) throw err(422, 'NOT_ELIGIBLE', 'A quote cannot be produced for this risk', blockers.map((b) => ({ field: b.key, message: b.msg })))
+  s.quote = IC.rate(s); s.status = 'Quoted'; IC.save()
+  return { status: 200, body: submissionView(s) }
+})
+route('POST', '/submissions/{id}/approval-requests', async ({ req, m }) => {
+  const u = auth(req, ['Producer', 'Administrator'])
+  const s = submissionBy(m[1]), b = await readJson(req)
+  const issue = IC.uwIssues(s).find((i) => i.key === b.issueKey)
+  if (!issue) throw err(404, 'ISSUE_NOT_FOUND', `No underwriting issue ${b.issueKey}`)
+  if (issue.sev !== 'Block Bind') throw err(422, 'NOT_APPROVABLE', 'Only Block Bind issues can be sent for approval')
+  s.requests[issue.key] = u.username; IC.save()
+  return { status: 201, body: submissionView(s) }
+})
+route('POST', '/submissions/{id}/approvals', async ({ req, m }) => {
+  const u = auth(req, ['Underwriter'])
+  const s = submissionBy(m[1]), b = await readJson(req)
+  const issue = IC.uwIssues(s).find((i) => i.key === b.issueKey)
+  if (!issue) throw err(404, 'ISSUE_NOT_FOUND', `No underwriting issue ${b.issueKey}`)
+  if (issue.sev !== 'Block Bind') throw err(422, 'NOT_APPROVABLE', 'Only Block Bind issues can be approved')
+  s.approvals[issue.key] = u.username; IC.save()
+  return { status: 201, body: submissionView(s) }
+})
+route('POST', '/submissions/{id}/bind', async ({ req, m }) => {
+  const u = auth(req, ['Producer', 'Underwriter', 'Administrator'])
+  const s = submissionBy(m[1]), b = await readJson(req)
+  if (s.status === 'Bound') throw err(409, 'ALREADY_BOUND', 'The submission is already bound')
+  if (s.status !== 'Quoted' || !s.quote) throw err(422, 'NOT_QUOTED', 'The submission must be quoted before it can be bound')
+  const open = IC.uwIssues(s).filter((i) => i.sev === 'Block Bind' && !i.approved)
+  if (open.length) throw err(422, 'UW_APPROVAL_REQUIRED', 'Underwriter approval is required before binding', open.map((i) => ({ field: i.key, message: i.msg })))
+  const pol = IC.policyFromSub(s, db(), b.issue ? 'In Force' : 'Bound')
+  if (b.issue) pol.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: u.name })
+  s.status = 'Bound'; db().policies.push(pol); IC.save()
+  return { status: 201, body: policyView(pol), headers: { Location: `/api/v1/policies/${pol.number}` } }
+})
+
+route('GET', '/policies/{n}', ({ req, m }) => { auth(req); return { status: 200, body: policyView(policyBy(m[1])) } })
+function cancelChecks(p, b) {
+  const e = []
+  const dt = IC.parseDate(isoToUi(b.date))
+  if (!['Insured', 'Carrier'].includes(b.source)) e.push({ field: 'source', message: 'source must be Insured or Carrier' })
+  if (!dt) e.push({ field: 'date', message: 'date must be an ISO date YYYY-MM-DD' })
+  else if (dt < p.eff) e.push({ field: 'date', message: 'date cannot be before the policy effective date' })
+  else if (dt > p.exp) e.push({ field: 'date', message: 'date cannot be after the policy expiration date' })
+  else if (b.source === 'Insured' && dt < IC.today()) e.push({ field: 'date', message: 'date cannot be in the past for an insured-requested cancellation' })
+  else if (b.source === 'Carrier' && IC.daysBetween(IC.today(), dt) < 10) e.push({ field: 'date', message: 'a carrier cancellation requires at least 10 days notice' })
+  return { e, dt }
+}
+route('POST', '/policies/{n}/cancellation-quotes', async ({ req, m }) => {
+  auth(req)
+  const p = policyBy(m[1]), b = await readJson(req), { e, dt } = cancelChecks(p, b)
+  if (e.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', e)
+  return { status: 200, body: IC.cancelQuote(p, dt, b.source) }
+})
+route('POST', '/policies/{n}/cancellations', async ({ req, m }) => {
+  const u = auth(req)
+  const p = policyBy(m[1]), b = await readJson(req)
+  if (!(p.status === 'In Force' || p.status === 'Bound')) throw err(409, 'NOT_CANCELABLE', `A ${p.status} policy cannot be canceled`)
+  const { e, dt } = cancelChecks(p, b)
+  if (!b.reason) e.push({ field: 'reason', message: 'reason is required' })
+  if (e.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', e)
+  const q = IC.cancelQuote(p, dt, b.source)
+  p.status = 'Canceled'; p.canceled = { date: dt, reason: b.reason, source: b.source, refund: q.refund }
+  p.history.push({ t: new Date().toISOString(), what: `Canceled (${b.reason}), refund ${IC.money(q.refund)}`, by: u.name }); IC.save()
+  return { status: 201, body: policyView(p) }
+})
+route('GET', '/policies/{n}/billing', ({ req, m }) => { auth(req); return { status: 200, body: billingView(policyBy(m[1])) } })
+route('POST', '/policies/{n}/payments', async ({ req, m }) => {
+  const u = auth(req, ['Billing Clerk'])
+  const p = policyBy(m[1]), b = await readJson(req)
+  const f = { amount: b.amount === undefined ? '' : String(b.amount), method: str(b.method), ref: str(b.reference), date: isoToUi(b.receivedDate || IC.billingDate()) }
+  const errs = IC.validateBillingPayment(p, f, u.role, IC.billingDate())
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: { amount: 'amount', method: 'method', ref: 'reference', date: 'receivedDate' }[x.path], message: apiMsg(x.msg) })))
+  const pay = IC.addBillingPayment(p, f, u.name, IC.billingDate())
+  return { status: 201, body: { id: pay.id, amount: pay.amount, method: pay.method, receivedDate: pay.date, billing: billingView(p).totals }, headers: { Location: `/api/v1/policies/${p.number}/billing` } }
+})
+route('POST', '/policies/{n}/payments/{id}/reversal', async ({ req, m }) => {
+  const u = auth(req, ['Billing Clerk'])
+  const p = policyBy(m[1]), b = await readJson(req), pay = p.billing.payments.find((x) => String(x.id) === m[2])
+  if (!pay) throw err(404, 'PAYMENT_NOT_FOUND', `Payment ${m[2]} not found`)
+  if (pay.status !== 'Applied') throw err(409, 'ALREADY_REVERSED', 'The payment is already reversed')
+  if (!b.reason) throw err(422, 'VALIDATION_FAILED', 'reason is required', [{ field: 'reason', message: 'is required' }])
+  IC.reversePayment(p, pay.id, b.reason, u.name, IC.billingDate())
+  return { status: 200, body: billingView(p) }
+})
+route('POST', '/policies/{n}/refunds', async ({ req, m }) => {
+  const u = auth(req, ['Billing Clerk'])
+  const p = policyBy(m[1]), b = await readJson(req)
+  const f = { amount: b.amount === undefined ? '' : String(b.amount), method: str(b.method) }
+  const errs = IC.validateRefund(p, f, u.role, IC.billingDate())
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: x.path, message: x.msg })))
+  const r = IC.issueRefund(p, f, u.name, IC.billingDate())
+  return { status: 201, body: { id: r.id, amount: r.amount, method: r.method, billing: billingView(p).totals } }
+})
+route('POST', '/policies/{n}/reinstatement', ({ req, m }) => {
+  const u = auth(req, ['Billing Clerk'])
+  const p = policyBy(m[1]), errs = IC.reinstateCheck(p, IC.billingDate())
+  if (errs.length) throw err(422, 'CANNOT_REINSTATE', 'The policy cannot be reinstated', errs.map((x) => ({ message: x })))
+  IC.reinstate(p, u.name, IC.billingDate())
+  return { status: 200, body: policyView(p) }
+})
+route('POST', '/billing/batch-runs', ({ req }) => {
+  const u = auth(req, ['Administrator'])
+  const asOf = IC.billingDate()
+  return { status: 200, body: { billingDate: asOf, actions: IC.runBatch(asOf, u.name) } }
+})
+
+route('POST', '/claims', async ({ req }) => {
+  const u = auth(req, ['Adjuster', 'Claims Supervisor'])
+  const b = await readJson(req)
+  const p = db().policies.find((x) => x.number === String(b.policyNumber || '').toUpperCase())
+  if (!p) throw err(404, 'POLICY_NOT_FOUND', `Policy ${b.policyNumber} not found`)
+  const di = Number(b.driver) - 1, vi = Number(b.vehicle) - 1
+  const d = p.data.drivers[di], v = p.data.vehicles[vi]
+  const f = { lossDate: isoToUi(b.lossDate), lossType: str(b.lossType), cause: str(b.cause), location: str(b.location), atFault: str(b.atFault), injuries: str(b.injuries), police: str(b.policeReport), desc: str(b.description),
+    driver: d ? `${di + 1} - ${d.first} ${d.last}` : '', vehicle: v ? `${vi + 1} - ${v.year} ${v.make} ${v.model}` : '', reportedBy: str(b.reportedBy), reporter: str(b.reporterName), thirdParty: str(b.thirdPartyName) }
+  const errs = IC.validateFnol(f, p)
+  if (errs.length) throw validationFailed(errs)
+  const lc = IC.lossCheck(p, IC.parseDate(f.lossDate))
+  if (!lc.ok) throw err(422, 'COVERAGE_NOT_VERIFIED', lc.msg)
+  const r = IC.createClaim(f, p, u.name)
+  return { status: 201, body: { ...claimView(r.claim), warnings: r.warn }, headers: { Location: `/api/v1/claims/${r.claim.number}` } }
+})
+route('GET', '/claims/{n}', ({ req, m }) => { auth(req); return { status: 200, body: claimView(claimBy(m[1])) } })
+const exposureBy = (c, n) => c.exposures.find((e) => String(e.n) === String(n)) || (() => { throw err(404, 'EXPOSURE_NOT_FOUND', `Exposure ${n} not found`) })()
+route('PUT', '/claims/{n}/exposures/{x}/reserve', async ({ req, m }) => {
+  const u = auth(req, ['Adjuster', 'Claims Supervisor'])
+  const c = claimBy(m[1]), e = exposureBy(c, m[2]), b = await readJson(req)
+  if (c.status !== 'Open' || e.status !== 'Open') throw err(409, 'CLOSED', 'The claim or exposure is closed')
+  const errs = IC.validateReserve(c, e, { amount: b.amount === undefined ? '' : String(b.amount), reason: str(b.reason) }, u.role)
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: x.path, message: x.msg })))
+  const old = e.reserve; e.reserve = money(Number(b.amount))
+  c.history.push({ t: new Date().toISOString(), what: `Reserve on exposure ${e.n} changed from ${IC.money(old)} to ${IC.money(e.reserve)} (${b.reason})`, by: u.name }); IC.save()
+  return { status: 200, body: claimView(c) }
+})
+route('POST', '/claims/{n}/exposures/{x}/payments', async ({ req, m }) => {
+  const u = auth(req, ['Adjuster', 'Claims Supervisor'])
+  const c = claimBy(m[1]), e = exposureBy(c, m[2]), b = await readJson(req)
+  if (c.status !== 'Open' || e.status !== 'Open') throw err(409, 'CLOSED', 'The claim or exposure is closed')
+  const f = { payee: str(b.payee), kind: str(b.type), gross: b.grossAmount === undefined ? '' : String(b.grossAmount) }
+  const errs = IC.validatePayment(c, e, f, u.role)
+  if (errs.length) throw err(422, 'VALIDATION_FAILED', 'The request has validation errors', errs.map((x) => ({ field: { payee: 'payee', kind: 'type', gross: 'grossAmount' }[x.path], message: x.msg })))
+  const p = IC.addPayment(c, e, f, u.role, u.name)
+  return { status: 201, body: { id: p.id, exposure: p.exp, gross: p.gross, deductible: p.ded, net: p.net, status: p.status, claim: claimView(c).totals } }
+})
+route('POST', '/claims/{n}/payments/{id}/decision', async ({ req, m }) => {
+  const u = auth(req, ['Claims Supervisor'])
+  const c = claimBy(m[1]), b = await readJson(req), p = c.payments.find((x) => String(x.id) === m[2])
+  if (!p) throw err(404, 'PAYMENT_NOT_FOUND', `Payment ${m[2]} not found`)
+  if (p.status !== 'Pending Approval') throw err(409, 'NOT_PENDING', `The payment is ${p.status}`)
+  if (typeof b.approved !== 'boolean') throw err(400, 'VALIDATION_FAILED', 'approved must be true or false', [{ field: 'approved', message: 'boolean required' }])
+  IC.decidePayment(c, p, b.approved, u.name)
+  return { status: 200, body: claimView(c) }
+})
+route('POST', '/claims/{n}/closure', ({ req, m }) => {
+  const u = auth(req, ['Adjuster', 'Claims Supervisor'])
+  const c = claimBy(m[1])
+  if (c.status !== 'Open') throw err(409, 'ALREADY_CLOSED', 'The claim is already closed')
+  const blockers = IC.closeClaimCheck(c)
+  if (blockers.length) throw err(422, 'CANNOT_CLOSE', 'The claim cannot be closed', blockers.map((x) => ({ message: x })))
+  c.exposures.forEach((x) => { if (x.status === 'Open') { x.status = 'Closed'; x.reserve = x.paid } })
+  c.status = 'Closed'; c.history.push({ t: new Date().toISOString(), what: 'Claim closed', by: u.name }); IC.save()
+  return { status: 200, body: claimView(c) }
+})
+
+async function handle(req, res) {
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`)
+  const path = url.pathname.replace(/^\/api\/v1/, '') || '/'
+  if (!url.pathname.startsWith('/api/v1')) throw err(404, 'ROUTE_NOT_FOUND', `No route for ${req.method} ${url.pathname}. The API lives under /api/v1`)
+  let pathMatched = false
+  for (const r of pathRoutes) {
+    const m = r.re.exec(path)
+    if (!m) continue
+    pathMatched = true
+    if (r.method !== req.method) continue
+    const out = await r.fn({ req, url, m })
+    return send(res, out.status, out.body, out.headers)
+  }
+  if (pathMatched) throw err(405, 'METHOD_NOT_ALLOWED', `Method ${req.method} is not allowed on ${path}`)
+  throw err(404, 'ROUTE_NOT_FOUND', `No route for ${req.method} ${url.pathname}`)
+}
+
+createServer(async (req, res) => {
+  const started = Date.now()
+  try {
+    if (req.method === 'OPTIONS') send(res, 204)
+    else await handle(req, res)
+  } catch (e) {
+    if (e instanceof HttpError) send(res, e.status, { error: { code: e.code, message: e.message, ...(e.details ? { details: e.details } : {}) } })
+    else { console.error(e); send(res, 500, { error: { code: 'INTERNAL_ERROR', message: 'Unexpected server error' } }) }
+  }
+  console.log(`${new Date().toISOString().slice(11, 19)} ${req.method.padEnd(6)} ${req.url} -> ${res.statusCode} (${Date.now() - started} ms)`)
+}).listen(PORT, () => console.log(`InsureCore practice API running on http://localhost:${PORT}/api/v1  (try GET /api/v1/health)`))

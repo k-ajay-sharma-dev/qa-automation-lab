@@ -39,6 +39,10 @@ var IC = (function () {
     { id: 'D17', area: 'Claims', sev: 'Medium', text: 'An Adjuster payment of exactly $5,000.00 needs approval (limit is "up to and including" $5,000.00).', where: 'Payment boundary at the adjuster authority.' },
     { id: 'D18', area: 'Claims', sev: 'High', text: 'A claim can be closed while exposures are still open.', where: 'Close Claim.' },
     { id: 'D19', area: 'Claims', sev: 'Medium', text: 'Total Paid on the claim summary includes payments that are still pending approval.', where: 'Financials panel after an Adjuster payment above $5,000.' },
+    { id: 'D33', area: 'Policy', sev: 'High', text: 'A policy change is not prorated: the full annual difference is charged.', where: 'Change Policy quote screen, prorated amount.' },
+    { id: 'D34', area: 'Policy', sev: 'Medium', text: 'A policy change dated before the policy effective date is accepted.', where: 'Change Policy start page.' },
+    { id: 'D35', area: 'Policy', sev: 'Medium', text: 'The renewal rate adjustment (3%) is not applied.', where: 'Renewal quote.' },
+    { id: 'D36', area: 'Policy', sev: 'Low', text: 'A policy can be renewed more than 60 days before it expires.', where: 'Actions > Renew Policy early in the term.' },
     { id: 'D21', area: 'Billing', sev: 'High', text: 'Installments are rounded up one by one, so the invoices add up to more than the policy total.', where: 'Invoice schedule on a Monthly or Quarterly plan.' },
     { id: 'D22', area: 'Billing', sev: 'Medium', text: 'The installment fee is also charged on the first (down payment) invoice.', where: 'First invoice amount.' },
     { id: 'D23', area: 'Billing', sev: 'High', text: 'A payment is applied to the newest invoice first instead of the oldest.', where: 'Payment allocation when two invoices are open.' },
@@ -229,10 +233,11 @@ var IC = (function () {
     var n = data.vehicles.length
     var discPct = n >= 3 ? 0.1 : n === 2 ? (def('D03') ? 0.15 : 0.05) : 0
     var discount = r2(-premium * discPct)
-    var sub1 = r2(premium + discount)
+    var adj = (sub.kind === 'Renewal' && !def('D35')) ? r2((premium + discount) * 0.03) : 0
+    var sub1 = r2(premium + discount + adj)
     var fee = 25
     var tax = r2(sub1 * 0.025)
-    return { lines: lines, discPct: discPct, discount: discount, premium: sub1, fee: fee, tax: tax, total: r2(sub1 + fee + tax), ratedDriver: driverNote, factor: Math.round(worst * 1000) / 1000, state: st, at: new Date().toISOString() }
+    return { lines: lines, discPct: discPct, discount: discount, adjustment: adj, premium: sub1, fee: fee, tax: tax, total: r2(sub1 + fee + tax), ratedDriver: driverNote, factor: Math.round(worst * 1000) / 1000, state: st, at: new Date().toISOString() }
   }
 
   // ---------------- underwriting ----------------
@@ -268,7 +273,8 @@ var IC = (function () {
     }
     if (step === 2) {
       var i = data.info, eff = parseDate(i.eff)
-      if (!i.eff) err('info.eff', 'Policy Info: Effective Date is required.')
+      if (sub.kind) { /* the effective date of a change or renewal is fixed by the job */ }
+      else if (!i.eff) err('info.eff', 'Policy Info: Effective Date is required.')
       else if (!eff) err('info.eff', 'Policy Info: Effective Date must be in the format MM/DD/YYYY.')
       else {
         if (eff < today() && !def('D02')) err('info.eff', 'Policy Info: Effective Date cannot be in the past.')
@@ -509,13 +515,14 @@ var IC = (function () {
       var fee = (k > 0 || def('D22')) ? feeEach : 0
       inv.push({ n: k + 1, type: 'Premium', label: n === 1 ? 'Premium in full' : (k === 0 ? 'Down payment' : 'Installment ' + (k + 1) + ' of ' + n), due: due, billDate: k === 0 ? created : addDays(due, -21), premium: r2(amounts[k]), fee: fee, amount: r2(amounts[k] + fee) })
     }
-    return { plan: plan, created: created, discount: discount, invoices: inv, payments: [], refunds: [], events: [{ d: created, what: 'Billing account created, plan ' + plan }], flags: {} }
+    return { plan: plan, created: created, discount: discount, invoices: inv, payments: [], refunds: [], credits: [], events: [{ d: created, what: 'Billing account created, plan ' + plan }], flags: {} }
   }
 
   function billingView(pol, asOf) {
     var b = pol.billing, canceled = pol.status === 'Canceled' && pol.canceled
     var paid = 0, reversedN = 0
     b.payments.forEach(function (p) { if (p.status === 'Applied') paid += p.amount })
+    ;(b.credits || []).forEach(function (c) { paid += c.amount })
     paid = r2(paid)
     var invs = b.invoices.map(function (i) { return JSON.parse(JSON.stringify(i)) }).sort(function (a, c) { return a.due < c.due ? -1 : a.due > c.due ? 1 : a.n - c.n })
     var pool = paid
@@ -638,7 +645,83 @@ var IC = (function () {
     save(); return out
   }
 
+  // ---------------- policy change, renewal, notes ----------------
+  function openJob(pol) {
+    return db.submissions.filter(function (x) { return x.polId === pol.id && x.kind && (x.status === 'Draft' || x.status === 'Quoted') })[0]
+  }
+  function newJob(kind, pol, extra) {
+    var a = db.accounts.filter(function (x) { return x.id === pol.acct })[0]
+    var sub = blankSub(a)
+    sub.id = ++db.seq.sub; sub.acct = pol.acct; sub.kind = kind; sub.polId = pol.id; sub.maxStep = 2
+    sub.data = JSON.parse(JSON.stringify(pol.data))
+    sub.data.info.eff = fmtDate(extra.eff)
+    if (extra.changeDate) sub.changeDate = extra.changeDate
+    if (extra.reason) sub.reason = extra.reason
+    db.submissions.push(sub); save(); return sub
+  }
+  function changeCheck(pol, dateStr, reason) {
+    var e = [], d = parseDate(dateStr), bd = billingDate()
+    if (pol.status !== 'In Force') e.push({ path: 'date', msg: 'Only an In Force policy can be changed. This policy is ' + pol.status + '.' })
+    var j = openJob(pol)
+    if (j) e.push({ path: 'date', msg: 'A ' + j.kind.toLowerCase() + ' job (SUB-' + j.id + ') is already in progress on this policy.' })
+    if (!dateStr) e.push({ path: 'date', msg: 'Change Effective Date is required.' })
+    else if (!d) e.push({ path: 'date', msg: 'Change Effective Date must be in the format MM/DD/YYYY.' })
+    else {
+      if (d < pol.eff && !def('D34')) e.push({ path: 'date', msg: 'The change cannot be effective before the policy effective date (' + fmtDate(pol.eff) + ').' })
+      if (d >= pol.exp) e.push({ path: 'date', msg: 'The change must be effective before the policy expiration date (' + fmtDate(pol.exp) + ').' })
+      if (daysBetween(d, bd) > 30) e.push({ path: 'date', msg: 'A change cannot be backdated more than 30 days.' })
+      if (daysBetween(bd, d) > 30) e.push({ path: 'date', msg: 'A change cannot be dated more than 30 days in the future.' })
+    }
+    if (!(reason || '').trim()) e.push({ path: 'reason', msg: 'Description of the change is required.' })
+    return { errs: e, date: d }
+  }
+  function renewCheck(pol) {
+    var e = [], bd = billingDate()
+    if (pol.status !== 'In Force') e.push('Only an In Force policy can be renewed. This policy is ' + pol.status + '.')
+    if (pol.renewedBy) e.push('This policy was already renewed.')
+    if (openJob(pol)) e.push('A job is already in progress on this policy.')
+    if (bd >= pol.exp) e.push('The policy has expired (' + fmtDate(pol.exp) + ').')
+    else if (daysBetween(bd, pol.exp) > 60 && !def('D36')) e.push('A policy can be renewed at most 60 days before it expires. Renewal opens on ' + fmtDate(addDays(pol.exp, -60)) + '.')
+    return e
+  }
+  function rateChange(sub, pol) {
+    var copy = JSON.parse(JSON.stringify(sub)); copy.kind = ''
+    copy.data.info.eff = fmtDate(pol.eff)
+    var r = rate(copy)
+    var cd = sub.changeDate, total = daysBetween(pol.eff, pol.exp), remaining = daysBetween(cd, pol.exp)
+    var diff = r2(r.premium - pol.premiumBeforeFees)
+    var prorated = def('D33') ? diff : r2(diff * remaining / total)
+    var tax = r2(prorated * 0.025)
+    r.change = { current: pol.premiumBeforeFees, newPremium: r.premium, difference: diff, remainingDays: remaining, totalDays: total, prorated: prorated, tax: tax, total: r2(prorated + tax), date: cd }
+    return r
+  }
+  function applyChange(sub, pol, who) {
+    var c = sub.quote.change, bd = billingDate(), b = pol.billing
+    var keepEff = sub.data.info.eff
+    pol.data = JSON.parse(JSON.stringify(sub.data)); pol.data.info.eff = fmtDate(pol.eff)
+    pol.premiumBeforeFees = r2(pol.premiumBeforeFees + c.prorated)
+    pol.premium = r2(pol.premium + c.total)
+    if (c.total > 0) b.invoices.push({ n: b.invoices.length + 1, type: 'Change', label: 'Policy change ' + fmtDate(c.date), due: bd, billDate: bd, premium: c.total, fee: 0, amount: c.total })
+    else if (c.total < 0) b.credits.push({ d: bd, amount: -c.total, what: 'Policy change ' + fmtDate(c.date) })
+    b.events.push({ d: bd, what: 'Policy change effective ' + fmtDate(c.date) + ': ' + (c.total >= 0 ? 'additional premium ' : 'return premium ') + money(Math.abs(c.total)) })
+    pol.history.push({ t: new Date().toISOString(), what: 'Policy change effective ' + fmtDate(c.date) + ' (' + (sub.reason || '') + '), premium change ' + money(c.total), by: who })
+    sub.status = 'Bound'; save()
+  }
+  function renewalPolicy(sub, old, status, who) {
+    var pol = policyFromSub(sub, db, status)
+    var base = old.number.split('-')[0], term = old.number.indexOf('-') === -1 ? 2 : parseInt(old.number.split('-')[1], 10) + 1
+    pol.number = base + '-' + ('0' + term).slice(-2); pol.renewalOf = old.id; old.renewedBy = pol.id
+    pol.history.push({ t: new Date().toISOString(), what: 'Renewal of ' + old.number + (status === 'In Force' ? ' issued' : ' bound'), by: who })
+    old.history.push({ t: new Date().toISOString(), what: 'Renewed as ' + pol.number, by: who })
+    sub.status = 'Bound'; db.policies.push(pol); save(); return pol
+  }
+  function addNote(entity, topic, subject, body, who) {
+    if (!entity.notes) entity.notes = []
+    entity.notes.push({ t: new Date().toISOString(), topic: topic, subject: subject, body: body, by: who }); save()
+  }
+
   return {
+    openJob: openJob, newJob: newJob, changeCheck: changeCheck, renewCheck: renewCheck, rateChange: rateChange, applyChange: applyChange, renewalPolicy: renewalPolicy, addNote: addNote,
     PLANS: PLANS, METHODS: METHODS, clockOffset: clockOffset, setClock: setClock, billingDate: billingDate, buildBilling: buildBilling, billingView: billingView,
     validateBillingPayment: validateBillingPayment, addBillingPayment: addBillingPayment, reversePayment: reversePayment, validateRefund: validateRefund, issueRefund: issueRefund, reinstateCheck: reinstateCheck, reinstate: reinstate, runBatch: runBatch,
     CLAIM_LIMIT: CLAIM_LIMIT, RESERVE_LIMIT: RESERVE_LIMIT, LOSS_TYPES: LOSS_TYPES, REASONS: REASONS,

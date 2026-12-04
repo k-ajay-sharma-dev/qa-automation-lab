@@ -13,7 +13,7 @@
   var lab = { open: false, key: false }
   var acctForm = null, searchForm = { first: '', last: '', acct: '', state: '', policy: '', claim: '', cstatus: '' }, searchRes = null
   var cancelForm = null, cancelPreview = null
-  var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null
+  var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null, chgForm = null, noteForm = null
 
   var PRODUCERS = ['Northwind Insurance Agency (NW-001)', 'Lakeside Brokers (LB-114)', 'Direct Sales (DS-000)']
   var PRIORS = ['None', 'Safe Harbor Mutual', 'Continental Auto', 'Redwood Casualty', 'Other']
@@ -35,6 +35,8 @@
     if (root === 'res') return resForm
     if (root === 'pay') return payForm
     if (root === 'bpay') return bpay
+    if (root === 'chg') return chgForm
+    if (root === 'note') return noteForm
     if (root === 'bref') return bref
     return {}
   }
@@ -153,7 +155,7 @@
       }).join('') + '</tbody></table>' : '<div class="empty">You have no open submissions. Use Account &gt; New Account to start.</div>', true)
     inner += claimsDesktop() + billingDesktop()
     inner += panel('Recent Policies', policyTable(db.policies.slice().reverse().slice(0, 6)), true)
-    return page('desktop', 'Desktop', 'Welcome, ' + esc(user.name), sideLinks('Desktop', [['My Desktop', '#/desktop'], ['New Account', '#/account/new'], ['Search', '#/search']], '#/desktop'), '', inner)
+    return page('desktop', 'Desktop', 'Welcome, ' + esc(user.name), sideLinks('Desktop', [['My Desktop', '#/desktop'], ['New Account', '#/account/new'], ['Search', '#/search']], '#/desktop'), '', activitiesPanel() + inner)
   }
 
   function policyTable(list) {
@@ -251,6 +253,7 @@
       return '<tr><td>' + (open ? '<a data-nav="#/submission/' + s.id + '/' + s.maxStep + '">SUB-' + s.id + '</a>' : 'SUB-' + s.id) + '</td><td>' + esc(s.data.product) + '</td><td>' + statusPill(s.status) + '</td><td class="num">' + (s.quote ? IC.money(s.quote.total) : '-') + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No submissions.</div>', true)
     inner += panel('Policies (' + pols.length + ')', policyTable(pols), true)
+    inner += notesPanel(a, 'account:' + a.id)
     return page('account', 'Account ' + a.id + ': ' + esc(IC.acctName(a)), esc(a.city) + ', ' + a.state, sideLinks('Account File', [['Summary', '#/account/' + a.id], ['Search Accounts', '#/search']], '#/account/' + a.id), tb, inner)
   }
 
@@ -261,8 +264,12 @@
   // ---------------- submission wizard ----------------
   var curSub = null, curAcct = null, curStep = 0
 
+  function roIf(c, o) { return c ? Object.assign({}, o, { type: 'ro' }) : o }
+  function jobFirst(sub) { return sub.kind ? 2 : 0 }
+  function jobName(sub) { return sub.kind === 'Change' ? 'Policy Change' : sub.kind === 'Renewal' ? 'Renewal' : 'Personal Auto Submission' }
   function sideSteps(sub) {
-    return '<h4>Personal Auto</h4>' + IC.STEPS.map(function (n, i) {
+    return '<h4>' + (sub.kind ? jobName(sub) : 'Personal Auto') + '</h4>' + IC.STEPS.map(function (n, i) {
+      if (i < jobFirst(sub)) return ''
       var reach = i <= sub.maxStep && (i < 7 || sub.quote)
       var cls = 'step ' + (i === curStep ? 'active ' : '') + (reach ? 'ok' : 'locked')
       return '<div class="' + cls + '" id="SubmissionWizard-Step-' + n.replace(/\s/g, '') + '"' + (reach ? ' data-act="goto-step" data-step="' + i + '"' : '') + '><span class="tick">' + (i < sub.maxStep && i !== curStep ? '&#10003;' : '') + '</span>' + n + '</div>'
@@ -272,17 +279,17 @@
   function viewSubmission(id, step) {
     var sub = find(db.submissions, id)
     if (!sub) return notFound('Submission ' + id)
-    curSub = sub; curAcct = find(db.accounts, sub.acct); curStep = Math.max(0, Math.min(8, +step || 0))
+    curSub = sub; curAcct = find(db.accounts, sub.acct); curStep = Math.max(jobFirst(sub), Math.min(8, +step || 0))
     if (sub.status === 'Bound' || sub.status === 'Withdrawn') return page('account', 'SUB-' + sub.id, '', sideLinks('Submission', [['Back to account', '#/account/' + sub.acct]], ''), '', panel('Submission closed', '<p>This submission is ' + sub.status + ' and can no longer be edited.</p>'))
     if (curStep >= 7 && !sub.quote) curStep = 6
     var tb = btn('step-back', '&lt; Back', '', 'SubmissionWizard-Back') + btn('step-next', curStep === 8 ? 'Next &gt;' : 'Next &gt;', 'primary', 'SubmissionWizard-Next') +
       (sub.maxStep >= 5 || curStep >= 5 ? btn('quote', 'Quote', '', 'SubmissionWizard-Quote') : '') + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
     if (curStep === 8) {
       tb = btn('step-back', '&lt; Back', '', 'SubmissionWizard-Back') + '<span class="gw-menu' + (openMenu === 'bind' ? ' open' : '') + '"><button type="button" class="gw-btn primary" data-act="menu-bind" id="SubmissionWizard-BindOptions">Bind Options &#9662;</button><div class="items" id="SubmissionWizard-BindOptions-menu">' +
-        '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a><a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">Issue Policy</a></div></span>' + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
+        (sub.kind === 'Change' ? '' : '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a>') + '<a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">' + (sub.kind === 'Change' ? 'Issue Change' : sub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy') + '</a></div></span>' + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
     }
-    var meta = 'SUB-' + sub.id + ' &nbsp;|&nbsp; ' + esc(IC.acctName(curAcct)) + ' &nbsp;|&nbsp; ' + statusPill(sub.status)
-    return page('account', 'Personal Auto Submission - ' + IC.STEPS[curStep], meta, sideSteps(sub), tb, wizardStep(sub))
+    var meta = (sub.kind ? sub.kind + ' ' : '') + 'SUB-' + sub.id + ' &nbsp;|&nbsp; ' + esc(IC.acctName(curAcct)) + ' &nbsp;|&nbsp; ' + statusPill(sub.status)
+    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.STEPS[curStep], meta, sideSteps(sub), tb, wizardStep(sub))
   }
 
   function wizardStep(sub) {
@@ -303,8 +310,8 @@
       }
       case 2: {
         var I = 'SubmissionWizard-PolicyInfoScreen-PolicyInfoDV'
-        return panel('Policy Information', '<div class="gw-cols"><div>' + fld('sub', 'Effective Date', 'info.eff', I, { req: 1, ph: 'MM/DD/YYYY' }) + fld('sub', 'Term', 'info.term', I, { type: 'select', options: ['6 Months', '12 Months'], req: 1 }) +
-          fld('sub', 'Base State', 'info.state', I, { type: 'select', options: STATE_LIST, req: 1, refresh: true }) + fld('sub', 'Payment Plan', 'info.plan', I, { type: 'select', options: IC.PLANS, req: 1 }) + '</div><div>' +
+        return panel('Policy Information', '<div class="gw-cols"><div>' + fld('sub', 'Effective Date', 'info.eff', I, roIf(sub.kind, { req: 1, ph: 'MM/DD/YYYY' })) + fld('sub', 'Term', 'info.term', I, roIf(sub.kind, { type: 'select', options: ['6 Months', '12 Months'], req: 1 })) +
+          fld('sub', 'Base State', 'info.state', I, roIf(sub.kind, { type: 'select', options: STATE_LIST, req: 1, refresh: true })) + fld('sub', 'Payment Plan', 'info.plan', I, roIf(sub.kind === 'Change', { type: 'select', options: IC.PLANS, req: 1 })) + '</div><div>' +
           fld('sub', 'Prior Insurer', 'info.priorInsurer', I, { type: 'select', options: PRIORS, refresh: true }) +
           (d.info.priorInsurer && d.info.priorInsurer !== 'None' ? fld('sub', 'Years with Prior Insurer', 'info.priorYears', I, { req: 1 }) : '') + '</div></div>') +
           panel('Named Insured', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Address</dt><dd>' + esc(curAcct.addr) + ', ' + esc(curAcct.city) + ', ' + curAcct.state + ' ' + curAcct.zip + '</dd></dl>')
@@ -365,20 +372,22 @@
       return '<tr class="grp"><td colspan="2">' + esc(v.vehicle) + '</td></tr>' + v.parts.map(function (p) { return '<tr><td>&nbsp;&nbsp;' + esc(p[0]) + '</td><td class="num">' + IC.money(p[1]) + '</td></tr>' }).join('')
     }).join('')
     rows += q.discount ? '<tr><td>Multi-car discount (' + Math.round(q.discPct * 100) + '%)</td><td class="num" id="QuoteScreen-Discount">' + IC.money(q.discount) + '</td></tr>' : ''
+    rows += q.adjustment ? '<tr><td>Renewal rate adjustment (3%)</td><td class="num" id="QuoteScreen-Adjustment">' + IC.money(q.adjustment) + '</td></tr>' : ''
     rows += '<tr class="grp"><td>Premium</td><td class="num" id="QuoteScreen-Premium">' + IC.money(q.premium) + '</td></tr><tr><td>Policy fee</td><td class="num" id="QuoteScreen-Fee">' + IC.money(q.fee) + '</td></tr><tr><td>State surcharge (2.5%)</td><td class="num" id="QuoteScreen-Tax">' + IC.money(q.tax) + '</td></tr>' +
       '<tr class="bigrow"><td>Total Cost</td><td class="num" id="QuoteScreen-TotalCost">' + IC.money(q.total) + '</td></tr>'
-    return panel('Quote - ' + esc(sub.data.info.term) + ' term, effective ' + esc(sub.data.info.eff), '<table class="gw-lv" id="QuoteScreen-RatingLV"><tbody>' + rows + '</tbody></table>', true) +
+    var chg = q.change ? panel('Policy Change - effective ' + IC.fmtDate(q.change.date), '<dl class="kv"><dt>Current term premium</dt><dd>' + IC.money(q.change.current) + '</dd><dt>New term premium</dt><dd id="QuoteScreen-ChangeNew">' + IC.money(q.change.newPremium) + '</dd><dt>Difference</dt><dd>' + IC.money(q.change.difference) + '</dd><dt>Days remaining</dt><dd id="QuoteScreen-ChangeDays">' + q.change.remainingDays + ' of ' + q.change.totalDays + '</dd><dt>Prorated change</dt><dd id="QuoteScreen-ChangeProrated">' + IC.money(q.change.prorated) + '</dd><dt>Surcharge (2.5%)</dt><dd>' + IC.money(q.change.tax) + '</dd><dt>Total change</dt><dd id="QuoteScreen-ChangeTotal" style="font-size:14px">' + IC.money(q.change.total) + '</dd></dl>') : ''
+    return chg + panel('Quote - ' + esc(sub.data.info.term) + ' term, effective ' + esc(sub.data.info.eff), '<table class="gw-lv" id="QuoteScreen-RatingLV"><tbody>' + rows + '</tbody></table>', true) +
       panel('Rating Basis', '<dl class="kv"><dt>Base state</dt><dd>' + q.state + '</dd><dt>Highest-risk driver</dt><dd>' + esc(q.ratedDriver) + '</dd><dt>Driver factor</dt><dd id="QuoteScreen-DriverFactor">' + q.factor + '</dd></dl>')
   }
 
   function reviewStep(sub) {
     var q = sub.quote, d = sub.data
-    var total = IC.def('D07') ? q.total - q.fee : q.total
+    var total = q.change ? q.change.total : IC.def('D07') ? q.total - q.fee : q.total
     var issues = IC.uwIssues(sub).filter(function (i) { return i.sev === 'Block Bind' && !i.approved })
     return panel('Policy Review', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Producer</dt><dd>' + esc(d.producer) + '</dd><dt>Effective</dt><dd id="PolicyReview-Effective">' + esc(d.info.eff) + '</dd><dt>Term</dt><dd>' + esc(d.info.term) + '</dd><dt>Base state</dt><dd>' + d.info.state + '</dd>' +
       '<dt>Drivers</dt><dd>' + d.drivers.map(function (x) { return esc(x.first + ' ' + x.last) }).join(', ') + '</dd><dt>Vehicles</dt><dd>' + d.vehicles.map(function (x) { return esc(x.year + ' ' + x.make + ' ' + x.model) }).join(', ') + '</dd>' +
-      '<dt>Liability</dt><dd>' + d.cov.liab + '</dd><dt>Collision / Comp</dt><dd>' + d.cov.coll + ' / ' + d.cov.comp + '</dd><dt>Total Cost</dt><dd id="PolicyReview-TotalCost" style="font-size:14px">' + IC.money(total) + '</dd></dl>') +
-      panel('Payment Schedule (' + esc(d.info.plan || 'Monthly') + ')', billingPreview(sub), true) +
+      '<dt>Liability</dt><dd>' + d.cov.liab + '</dd><dt>Collision / Comp</dt><dd>' + d.cov.coll + ' / ' + d.cov.comp + '</dd><dt>' + (q.change ? 'Total Change' : 'Total Cost') + '</dt><dd id="PolicyReview-TotalCost" style="font-size:14px">' + IC.money(total) + '</dd></dl>') +
+      (q.change ? '' : panel('Payment Schedule (' + esc(d.info.plan || 'Monthly') + ')', billingPreview(sub), true)) +
       (issues.length ? '<div class="gw-valres warn"><div class="hd">Binding is blocked</div><ul>' + issues.map(function (i) { return '<li>' + esc(i.msg) + (i.requested ? ' (approval requested)' : '') + '</li>' }).join('') + '</ul></div>' : '')
   }
 
@@ -396,7 +405,7 @@
     go('#/submission/' + sub.id + '/' + nx)
   }
   function stepBack() {
-    if (curStep === 0) { go('#/account/' + curSub.acct); return }
+    if (curStep === jobFirst(curSub)) { go(curSub.polId ? '#/policy/' + curSub.polId : '#/account/' + curSub.acct); return }
     if (curStep === 5 && IC.def('D04')) { curSub.data.cov = { liab: '100/300', coll: '500', comp: '250', um: false, rental: false, roadside: false }; IC.save() }
     go('#/submission/' + curSub.id + '/' + (curStep - 1))
   }
@@ -413,8 +422,8 @@
     var blockers = IC.uwIssues(sub).filter(function (i) { return i.sev === 'Block Quote' })
     sub.maxStep = Math.max(sub.maxStep, 6); IC.save()
     if (blockers.length) { say('err', ['A quote cannot be produced until the following issues are resolved:'].concat(blockers.map(function (b) { return b.msg }))); if (curStep !== 6) { go('#/submission/' + sub.id + '/6') } else render(); return }
-    sub.quote = IC.rate(sub); sub.status = 'Quoted'; sub.maxStep = Math.max(sub.maxStep, 7); IC.save()
-    say('info', ['The quote was produced. Total cost: ' + IC.money(sub.quote.total) + '.'])
+    sub.quote = sub.kind === 'Change' ? IC.rateChange(sub, find(db.policies, sub.polId)) : IC.rate(sub); sub.status = 'Quoted'; sub.maxStep = Math.max(sub.maxStep, 7); IC.save()
+    say('info', [sub.quote.change ? 'The quote was produced. Total change: ' + IC.money(sub.quote.change.total) + '.' : 'The quote was produced. Total cost: ' + IC.money(sub.quote.total) + '.'])
     go('#/submission/' + sub.id + '/7')
   }
   function doBind(issue) {
@@ -423,6 +432,14 @@
     if (open.length) { say('err', ['Bind is blocked. Underwriter approval is required for:'].concat(open.map(function (i) { return i.msg }))); render(); return }
     var errs = IC.validateAll(sub, 5)
     if (errs.length) { say('err', errs.map(function (e) { return e.msg })); render(); return }
+    if (sub.kind === 'Change') {
+      var cp = find(db.policies, sub.polId); IC.applyChange(sub, cp, user.name)
+      say('info', ['The policy change was issued. Premium change: ' + IC.money(sub.quote.change.total) + '.']); go('#/policy/' + cp.id); return
+    }
+    if (sub.kind === 'Renewal') {
+      var rp = IC.renewalPolicy(sub, find(db.policies, sub.polId), issue ? 'In Force' : 'Bound', user.name)
+      say('info', ['Renewal ' + rp.number + ' was ' + (issue ? 'issued and is In Force.' : 'bound.')]); go('#/policy/' + rp.id); return
+    }
     var pol = IC.policyFromSub(sub, db, issue ? 'In Force' : 'Bound')
     if (issue) pol.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: user.name })
     sub.status = 'Bound'; db.policies.push(pol); IC.save()
@@ -436,14 +453,16 @@
     var a = find(db.accounts, p.acct), d = p.data
     var canAct = p.status === 'In Force' || p.status === 'Bound'
     var tb = '<span class="gw-menu' + (openMenu === 'actions' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-actions" id="PolicyFile-Actions">Actions &#9662;</button><div class="items" id="PolicyFile-Actions-menu">' +
-      (p.status === 'Bound' ? '<a data-act="issue-pol" id="PolicyFile-Actions-Issue">Issue Policy</a>' : '') + (canAct ? '<a data-nav="#/policy/' + p.id + '/cancel" id="PolicyFile-Actions-Cancel">Cancel Policy</a>' : '<a class="off">Cancel Policy</a>') + '</div></span>'
+      (p.status === 'Bound' ? '<a data-act="issue-pol" id="PolicyFile-Actions-Issue">Issue Policy</a>' : '') + (p.status === 'In Force' ? '<a data-nav="#/policy/' + p.id + '/change" id="PolicyFile-Actions-Change">Change Policy</a><a data-act="renew-pol" id="PolicyFile-Actions-Renew">Renew Policy</a>' : '<a class="off">Change Policy</a><a class="off">Renew Policy</a>') + (canAct ? '<a data-nav="#/policy/' + p.id + '/cancel" id="PolicyFile-Actions-Cancel">Cancel Policy</a>' : '<a class="off">Cancel Policy</a>') + '</div></span>'
     var inner = panel('Policy Summary', '<dl class="kv"><dt>Policy Number</dt><dd id="PolicyFile_Summary-PolicyNumber">' + p.number + '</dd><dt>Status</dt><dd id="PolicyFile_Summary-Status">' + statusPill(p.status) + '</dd><dt>Account</dt><dd><a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a></dd>' +
       '<dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Effective</dt><dd>' + IC.fmtDate(p.eff) + '</dd><dt>Expiration</dt><dd>' + IC.fmtDate(p.exp) + '</dd><dt>Term</dt><dd>' + p.term + '</dd><dt>Total Premium</dt><dd id="PolicyFile_Summary-Premium">' + IC.money(p.premium) + '</dd>' +
+      (p.renewalOf ? '<dt>Renewal of</dt><dd><a data-nav="#/policy/' + p.renewalOf + '">' + esc(find(db.policies, p.renewalOf).number) + '</a></dd>' : '') + (p.renewedBy ? '<dt>Renewed as</dt><dd><a data-nav="#/policy/' + p.renewedBy + '">' + esc(find(db.policies, p.renewedBy).number) + '</a></dd>' : '') +
       (p.canceled ? '<dt>Canceled</dt><dd>' + IC.fmtDate(p.canceled.date) + ' (' + esc(p.canceled.reason) + '), refund ' + IC.money(p.canceled.refund) + '</dd>' : '') + '</dl>')
     inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
     inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    inner += notesPanel(p, 'policy:' + p.id)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + inner)
+    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + inner)
   }
 
   function viewCancel(id) {
@@ -583,6 +602,7 @@
       return '<tr><td>' + p.id + '</td><td>' + p.exp + '</td><td>' + esc(p.payee) + '</td><td>' + p.kind + '</td><td class="num">' + IC.money(p.gross) + '</td><td class="num">' + IC.money(p.ded) + '</td><td class="num">' + IC.money(p.net) + '</td><td>' + statusPill(p.status) + '</td><td>' + esc(p.by) + '</td><td>' + acts + '</td></tr>'
     }).join('') + '</tbody></table>' : '<div class="empty">No payments.</div>', true)
     inner += panel('History', '<table class="gw-lv"><tbody>' + c.history.slice().reverse().map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    inner += notesPanel(c, 'claim:' + c.id)
     if (!isClaimsUser()) inner = '<div class="gw-valres warn"><div class="hd">Read only</div><ul><li>Your role (' + esc(user.role) + ') can view claims but not change them.</li></ul></div>' + inner
     return page('claim', 'Claim ' + c.number, esc(IC.acctName(a)) + ' | ' + c.status, claimSide('') + sideLinks('This claim', [['Summary', '#/claim/' + c.id], ['Policy ' + pol.number, '#/policy/' + pol.id]], '#/claim/' + c.id), tb, inner)
   }
@@ -688,6 +708,53 @@
       panel('Account', '<dl class="kv"><dt>Credit balance</dt><dd id="IssueRefund-Credit">' + IC.money(v.credit) + '</dd></dl>') + panel('Refund', fld('bref', 'Refund Amount ($)', 'amount', P, { req: 1 }) + fld('bref', 'Refund Method', 'method', P, { req: 1, type: 'select', options: ['Check', 'ACH'] })))
   }
 
+  // ---------------- notes, activities, policy change ----------------
+  function notesPanel(ent, key) {
+    if (!noteForm) noteForm = { topic: 'General', subject: '', body: '' }
+    var P = 'Notes-' + key.split(':')[0]
+    var list = (ent.notes || []).slice().reverse()
+    return panel('Notes (' + list.length + ')', (list.length ? '<table class="gw-lv" id="' + P + '-NotesLV"><thead><tr><th>Date</th><th>Topic</th><th>Subject</th><th>Note</th><th>Author</th></tr></thead><tbody>' + list.map(function (n) {
+      return '<tr><td>' + new Date(n.t).toLocaleDateString() + '</td><td>' + esc(n.topic) + '</td><td>' + esc(n.subject) + '</td><td>' + esc(n.body) + '</td><td>' + esc(n.by) + '</td></tr>'
+    }).join('') + '</tbody></table>' : '<div class="empty">No notes.</div>') +
+      '<div style="padding:10px 12px;border-top:1px solid #e3e8ee">' + fld('note', 'Topic', 'topic', P, { type: 'select', options: ['General', 'Customer contact', 'Underwriting', 'Payment', 'Coverage'] }) + fld('note', 'Subject', 'subject', P, { req: 1 }) + fld('note', 'Note', 'body', P, { req: 1, type: 'area' }) +
+      '<div style="margin-left:190px">' + btn('note-add', 'Add Note', 'sm', P + '-Add').replace('data-act', 'data-ent="' + key + '" data-act') + '</div></div>', true)
+  }
+  function activitiesPanel() {
+    var rows = [], asOf = IC.billingDate()
+    function add(type, subject, href, due) { rows.push({ type: type, subject: subject, href: href, due: due || '' }) }
+    db.submissions.forEach(function (s) {
+      if (s.status !== 'Draft' && s.status !== 'Quoted') return
+      var a = find(db.accounts, s.acct)
+      if (s.kind) add(s.kind + ' in progress', IC.acctName(a) + ' - SUB-' + s.id, '#/submission/' + s.id + '/' + s.maxStep, '')
+      else if (user.role === 'Producer' || user.role === 'Administrator') add('Complete submission', IC.acctName(a) + ' - SUB-' + s.id, '#/submission/' + s.id + '/' + s.maxStep, '')
+      if (user.role === 'Underwriter') IC.uwIssues(s).forEach(function (i) { if (i.requested && !i.approved) add('Approve underwriting issue', 'SUB-' + s.id + ': ' + i.msg, '#/submission/' + s.id + '/6', '') })
+    })
+    if (user.role === 'Producer' || user.role === 'Underwriter')
+      db.policies.forEach(function (p) { if (p.status === 'In Force' && !p.renewedBy && asOf < p.exp && IC.daysBetween(asOf, p.exp) <= 60) add('Renew policy', p.number + ' expires ' + IC.fmtDate(p.exp), '#/policy/' + p.id, p.exp) })
+    if (user.role === 'Claims Supervisor') db.claims.forEach(function (c) {
+      c.payments.forEach(function (p) { if (p.status === 'Pending Approval') add('Approve payment', c.number + ': ' + IC.money(p.net) + ' to ' + p.payee, '#/claim/' + c.id, '') })
+      if (c.escalated && c.status === 'Open') add('Review injury claim', c.number, '#/claim/' + c.id, '')
+    })
+    if (user.role === 'Billing Clerk') db.policies.forEach(function (p) {
+      var v = IC.billingView(p, asOf)
+      if (v.state === 'Past Due') add('Collect past due', p.number + ': ' + IC.money(v.past) + ' past due', '#/billing/' + p.id, '')
+      if (v.state === 'Pending Cancellation') add('Pending cancellation', p.number + ' cancels ' + IC.fmtDate(p.pendingCancel.date), '#/billing/' + p.id, p.pendingCancel.date)
+    })
+    return panel('My Activities (' + rows.length + ')', rows.length ? '<table class="gw-lv" id="DesktopActivitiesLV"><thead><tr><th>Activity</th><th>Subject</th><th>Due</th></tr></thead><tbody>' + rows.map(function (r, i) {
+      return '<tr><td>' + esc(r.type) + '</td><td><a id="DesktopActivitiesLV-' + i + '-Subject" data-nav="' + r.href + '">' + esc(r.subject) + '</a></td><td>' + (r.due ? IC.fmtDate(r.due) : '') + '</td></tr>'
+    }).join('') + '</tbody></table>' : '<div class="empty">You have no open activities.</div>', true)
+  }
+  function viewPolicyChange(id) {
+    var p = find(db.policies, id)
+    if (!p) return notFound('Policy ' + id)
+    var side = sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change']], '#/policy/' + p.id + '/change')
+    if (p.status !== 'In Force') return page('policy', 'Change Policy', '', side, '', panel('Not allowed', '<p>Only an In Force policy can be changed. This policy is ' + p.status + '.</p>'))
+    if (!chgForm) chgForm = { date: IC.fmtDate(IC.billingDate() > p.eff ? IC.billingDate() : p.eff), reason: '' }
+    var P = 'StartPolicyChange-StartPolicyChangeScreen-StartPolicyChangeDV'
+    return page('policy', 'Change Policy ' + p.number, '', side, btn('chg-start', 'Next &gt;', 'primary', 'StartPolicyChange-Next') + btn('chg-cancel', 'Cancel', '', 'StartPolicyChange-Cancel'),
+      panel('Policy Change', '<dl class="kv"><dt>Policy term</dt><dd>' + IC.fmtDate(p.eff) + ' - ' + IC.fmtDate(p.exp) + '</dd></dl>' + fld('chg', 'Effective Date of Change', 'date', P, { req: 1, ph: 'MM/DD/YYYY' }) + fld('chg', 'Description', 'reason', P, { req: 1 })))
+  }
+
   // ---------------- administration ----------------
   function viewAdmin() {
     var side = sideLinks('Administration', [['Users', '#/admin']], '#/admin')
@@ -708,7 +775,7 @@
       else if (h[0] === 'search') out = viewSearch()
       else if (h[0] === 'account') out = h[1] === 'new' ? viewNewAccount() : viewAccount(h[1])
       else if (h[0] === 'submission') out = viewSubmission(h[1], h[2])
-      else if (h[0] === 'policy') out = h[2] === 'cancel' ? viewCancel(h[1]) : viewPolicy(h[1])
+      else if (h[0] === 'policy') out = h[2] === 'cancel' ? viewCancel(h[1]) : h[2] === 'change' ? viewPolicyChange(h[1]) : viewPolicy(h[1])
       else if (h[0] === 'billing') out = h[1] ? (h[2] === 'pay' ? viewBillPay(h[1]) : h[2] === 'refund' ? viewBillRefund(h[1]) : viewBilling(h[1])) : viewBillingList()
       else if (h[0] === 'fnol') out = viewFnol()
       else if (h[0] === 'claim') out = h[2] === 'reserve' ? viewReserve(h[1], h[3]) : h[2] === 'payment' ? viewPayment(h[1], h[3]) : viewClaim(h[1])
@@ -727,7 +794,7 @@
     keepFlash = false; openMenu = ''
     if (!/^#\/account\/new/.test(location.hash)) acctForm = null
     if (!/^#\/fnol/.test(location.hash)) fnol = null
-    resForm = null; payForm = null; payPreview = null; bpay = null; bref = null
+    resForm = null; payForm = null; payPreview = null; bpay = null; bref = null; chgForm = null; noteForm = null
     if (!/\/cancel$/.test(location.hash)) { cancelForm = null; cancelPreview = null }
     window.scrollTo(0, 0); render()
   })
@@ -795,7 +862,7 @@
       case 'step-back': stepBack(); return
       case 'quote': doQuote(); return
       case 'save-draft': IC.save(); say('info', ['Draft saved.']); render(); return
-      case 'withdraw': modal = { title: 'Withdraw Transaction', body: 'Withdraw submission SUB-' + sub.id + '? It can no longer be edited.', okLabel: 'Withdraw', onOk: function () { sub.status = 'Withdrawn'; IC.save(); say('info', ['Submission SUB-' + sub.id + ' was withdrawn.']); go('#/account/' + sub.acct) } }; render(); return
+      case 'withdraw': modal = { title: 'Withdraw Transaction', body: 'Withdraw submission SUB-' + sub.id + '? It can no longer be edited.', okLabel: 'Withdraw', onOk: function () { sub.status = 'Withdrawn'; IC.save(); say('info', ['Submission SUB-' + sub.id + ' was withdrawn.']); go(sub.polId ? '#/policy/' + sub.polId : '#/account/' + sub.acct) } }; render(); return
       case 'add-drivers': sub.data.drivers.push({ first: '', last: '', dob: '', lic: '', licState: '', yrs: '', accidents: '0', violations: '0' }); sub.sel.drivers = sub.data.drivers.length - 1; touch(sub); render(); return
       case 'add-holder': var ah = curAcct; sub.data.drivers.push({ first: ah.first, last: ah.last, dob: ah.dob, lic: '', licState: ah.state, yrs: '', accidents: '0', violations: '0' }); sub.sel.drivers = sub.data.drivers.length - 1; touch(sub); render(); return
       case 'add-vehicles': sub.data.vehicles.push({ vin: '', year: '', make: '', model: '', cost: '', usage: '', mileage: '', zip: curAcct.zip }); sub.sel.vehicles = sub.data.vehicles.length - 1; touch(sub); render(); return
@@ -807,7 +874,7 @@
       case 'menu-bind': openMenu = openMenu === 'bind' ? '' : 'bind'; render(); return
       case 'menu-actions': openMenu = openMenu === 'actions' ? '' : 'actions'; render(); return
       case 'bind-only': openMenu = ''; doBind(false); return
-      case 'bind-issue': openMenu = ''; modal = { title: 'Issue Policy', body: 'Bind and issue this policy now? The policy goes In Force immediately.', okLabel: 'Issue', onOk: function () { doBind(true) } }; render(); return
+      case 'bind-issue': openMenu = ''; modal = { title: curSub.kind === 'Change' ? 'Issue Change' : curSub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy', body: curSub.kind === 'Change' ? 'Issue this policy change now? The premium change is billed immediately.' : 'Bind and issue this policy now? The policy goes In Force immediately.', okLabel: 'Issue', onOk: function () { doBind(true) } }; render(); return
       case 'issue-pol':
         openMenu = ''; var ip = find(db.policies, location.hash.split('/')[2]); ip.status = 'In Force'; ip.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: user.name }); IC.save(); say('info', ['Policy ' + ip.number + ' is now In Force.']); render(); return
       case 'menu-bill': openMenu = openMenu === 'bill' ? '' : 'bill'; render(); return
@@ -832,6 +899,25 @@
         if (rie.length) { say('err', ['The policy cannot be reinstated:'].concat(rie)); render(); return }
         modal = { title: 'Reinstate Policy', body: 'Reinstate policy ' + rip.number + '? Coverage lapses from ' + IC.fmtDate(rip.canceled.date) + ' to ' + IC.fmtDate(IC.billingDate()) + '.', okLabel: 'Reinstate', onOk: function () { IC.reinstate(rip, user.name, IC.billingDate()); say('info', ['Policy ' + rip.number + ' was reinstated. It is In Force again.']) } }
         render(); return
+      case 'note-add':
+        var nk = el.getAttribute('data-ent').split(':'), ne = nk[0] === 'policy' ? find(db.policies, nk[1]) : nk[0] === 'claim' ? find(db.claims, nk[1]) : find(db.accounts, nk[1])
+        var nerr = []
+        if (!(noteForm.subject || '').trim()) nerr.push({ path: 'subject', msg: 'Subject is required.' })
+        if (!(noteForm.body || '').trim()) nerr.push({ path: 'body', msg: 'Note text is required.' })
+        if (nerr.length) { markErrors('note', nerr); say('err', nerr.map(function (x) { return x.msg })); render(); return }
+        IC.addNote(ne, noteForm.topic || 'General', noteForm.subject.trim(), noteForm.body.trim(), user.name); noteForm = null; say('info', ['The note was added.']); render(); return
+      case 'chg-cancel': go('#/policy/' + location.hash.split('/')[2]); return
+      case 'chg-start':
+        var cpol = find(db.policies, location.hash.split('/')[2]), cc2 = IC.changeCheck(cpol, chgForm.date, chgForm.reason)
+        if (cc2.errs.length) { markErrors('chg', cc2.errs); say('err', cc2.errs.map(function (x) { return x.msg })); render(); return }
+        var cj = IC.newJob('Change', cpol, { eff: cpol.eff, changeDate: cc2.date, reason: chgForm.reason.trim() })
+        say('info', ['Policy change SUB-' + cj.id + ' was started, effective ' + chgForm.date + '.']); go('#/submission/' + cj.id + '/2'); return
+      case 'renew-pol':
+        openMenu = ''
+        var rpol = find(db.policies, location.hash.split('/')[2]), rerr = IC.renewCheck(rpol)
+        if (rerr.length) { say('err', ['The policy cannot be renewed:'].concat(rerr)); render(); return }
+        var rj = IC.newJob('Renewal', rpol, { eff: rpol.exp })
+        say('info', ['Renewal SUB-' + rj.id + ' was started for the term beginning ' + IC.fmtDate(rpol.exp) + '.']); go('#/submission/' + rj.id + '/2'); return
       case 'search-claims': runClaimSearch(); render(); return
       case 'fnol-find':
         var fn = (fnol.policyNo || '').trim().toUpperCase(), fp = db.policies.filter(function (x) { return x.number === fn })[0]
