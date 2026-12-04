@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lines of business - InsureCore</title>
+  <link rel="stylesheet" href="ic.css">
+</head>
+<body style="background:#e9edf1">
+<div class="doc">
+  <h1>Lines of business for testers</h1>
+  <p><a href="guides.html">All guides</a> &nbsp;|&nbsp; <a href="guide-policycenter.html">Policy guide</a> &nbsp;|&nbsp; <a href="guide-claimcenter.html">Claims guide</a> &nbsp;|&nbsp; <a href="guide-billingcenter.html">Billing guide</a> &nbsp;|&nbsp; <a href="index.html">Open the application</a></p>
+  <p>A <b>line of business</b> (LOB) is a kind of insurance sold as one product. The policy, claims and billing systems are the same for every line; what changes is <b>what is insured</b> (the risk object), <b>what the customer is asked</b>, <b>how the price is made</b>, <b>which rules stop a risk</b> and <b>which losses are paid</b>. A tester who knows these five things can learn any line in a day.</p>
+  <p>The status column says what you can practise in InsureCore now. <b>Implemented</b> means a full path in the application: quote, bind, change, cancel, bill and claim. <b>Concept</b> means the line is explained here, with test ideas, but cannot be sold in the application yet.</p>
+
+  <h2>1. At a glance</h2>
+  <table>
+    <tr><th>Line</th><th>Insured</th><th>Typical risk object</th><th>Rating drivers</th><th>Typical claim</th><th>InsureCore</th></tr>
+    <tr><td><b>Personal Auto</b></td><td>Private cars and their drivers</td><td>Driver, vehicle</td><td>State, driver age and record, vehicle age, mileage, use, options</td><td>Collision, glass, theft, liability</td><td>Implemented</td></tr>
+    <tr><td><b>Homeowners (HO-3)</b></td><td>A house and what is in it</td><td>Dwelling, location</td><td>Replacement cost, construction, roof age, fire protection, deductible</td><td>Fire, water damage, theft, wind and hail, liability</td><td id="ho">Being added</td></tr>
+    <tr><td><b>Dwelling fire / landlord</b></td><td>A rented house, buildings only</td><td>Dwelling, occupancy</td><td>As Homeowners, plus tenant occupancy</td><td>Fire, vandalism, loss of rent</td><td>Concept</td></tr>
+    <tr><td><b>Personal Umbrella</b></td><td>Extra liability above home and auto</td><td>Underlying policies</td><td>Limit, number of drivers, homes, vehicles, prior losses</td><td>A large liability claim</td><td>Concept</td></tr>
+    <tr><td><b>Commercial Property</b></td><td>Buildings and contents of a business</td><td>Location, building</td><td>Construction, occupancy, protection, limits, deductible</td><td>Fire, theft, business interruption</td><td>Concept</td></tr>
+    <tr><td><b>General Liability</b></td><td>A business's liability to others</td><td>Class code, location</td><td>Class, sales or payroll, limits</td><td>Slip and fall, product injury</td><td>Concept</td></tr>
+    <tr><td><b>Businessowners (BOP)</b></td><td>Small business bundle: property plus liability</td><td>Location, building, class</td><td>Both of the above in one quote</td><td>Fire, theft, liability</td><td>Concept</td></tr>
+    <tr><td><b>Commercial Auto</b></td><td>Business vehicles and drivers</td><td>Vehicle, driver, radius</td><td>Vehicle class, radius, garaging, drivers, fleet size</td><td>Collision, liability, cargo</td><td>Concept</td></tr>
+    <tr><td><b>Workers' Compensation</b></td><td>Employees injured at work</td><td>Class code, payroll</td><td>Class rate per $100 of payroll, experience modifier, state</td><td>Medical, lost wages</td><td>Concept</td></tr>
+    <tr><td><b>Commercial Umbrella</b></td><td>Extra liability for a business</td><td>Underlying policies</td><td>Limit, industry, underlying limits</td><td>A large liability claim</td><td>Concept</td></tr>
+    <tr><td><b>Inland Marine</b></td><td>Movable property: equipment, jewellery, contractors' tools</td><td>Scheduled items</td><td>Item value, class, location of use</td><td>Theft, damage in transit</td><td>Concept</td></tr>
+    <tr><td><b>Professional liability (E&amp;O)</b></td><td>Errors in professional services</td><td>Profession, revenue</td><td>Profession class, revenue, claims history</td><td>An error claim</td><td>Concept</td></tr>
+    <tr><td><b>Cyber</b></td><td>Data breach and business interruption from cyber events</td><td>Company data and controls</td><td>Revenue, records held, security controls</td><td>Breach response, ransom</td><td>Concept</td></tr>
+  </table>
+
+  <h2>2. Homeowners (HO-3)</h2>
+  <p>The first extra line in the application. A house is insured for its replacement cost, with the contents and the owner's liability.</p>
+  <ul>
+    <li><b>Coverages</b>: A Dwelling, B Other structures, C Personal property, D Loss of use, E Personal liability, F Medical payments. One all-peril deductible.</li>
+    <li><b>Rating</b>: Coverage A per $1,000 by state, then factors for construction, roof age, fire protection class, alarm, sprinklers, deductible and liability limit.</li>
+    <li><b>Underwriting</b>: business run from the home, very poor fire protection, very old house or roof stop the quote; a rented home, a pool or trampoline, many past claims or an unusual Coverage A need approval.</li>
+    <li><b>Claims</b>: loss types Fire, Water damage, Theft, Wind and hail, Liability. Property losses pay under the dwelling, contents or loss-of-use exposure with the deductible; liability has none.</li>
+    <li><b>Test ideas</b>: Coverage A limits at 80% and 125% of the replacement cost, roof age 10, 11, 20 and 21 years, protection class 3, 4, 6, 7, 8, 9, deductible credit, a wind claim and the deductible taken once, a liability claim without a deductible.</li>
+  </ul>
+
+  <h2>3. How the other lines differ (concept)</h2>
+  <h3>Commercial Property</h3>
+  <ul>
+    <li>Risk object: a <b>location</b> with one or more <b>buildings</b>. Limits per building and for business personal property.</li>
+    <li>Rating: construction class, occupancy (office, restaurant, warehouse), protection, limit, deductible, coinsurance.</li>
+    <li>Rules: vacancy, wood frame with high limits, restaurants without a hood system need review.</li>
+    <li>Claims: building, contents, <b>business interruption</b> (lost income while repairs run). Test the waiting period and the daily limit.</li>
+  </ul>
+  <h3>General Liability</h3>
+  <ul>
+    <li>Risk object: <b>class codes</b> (what the business does) with a rating base such as sales or payroll.</li>
+    <li>Rating: rate per $1,000 of the base times limit factors; minimum premium.</li>
+    <li>Claims: bodily injury and property damage of third parties; each occurrence and aggregate limits are the important boundaries.</li>
+  </ul>
+  <h3>Workers' Compensation</h3>
+  <ul>
+    <li>Risk object: <b>class codes with payroll</b> per state. Premium = payroll / 100 x class rate x experience modifier, plus surcharges.</li>
+    <li>Audits: the final premium follows the real payroll, so there is a <b>premium audit</b> at the end of the term.</li>
+    <li>Claims: medical and indemnity (wage replacement) payments over time.</li>
+  </ul>
+  <h3>Commercial Auto</h3>
+  <ul>
+    <li>Like Personal Auto, with vehicle classes, radius of operation, drivers and fleets. Test fleet discounts and the driver list.</li>
+  </ul>
+  <h3>Umbrella (personal and commercial)</h3>
+  <ul>
+    <li>Sits above underlying policies. The rule that matters: the underlying limits must be at least the required minimum, otherwise the umbrella is refused.</li>
+  </ul>
+  <h3>Businessowners (BOP)</h3>
+  <ul>
+    <li>One quote and one price for property and liability. Test that the parts add up, that a part can be removed, and that eligibility is checked for both.</li>
+  </ul>
+
+  <h2>4. What to test in any new line</h2>
+  <table>
+    <tr><th>Question</th><th>Test ideas</th></tr>
+    <tr><td>What is the risk object, and which fields does it have?</td><td>Required fields, formats and limits for each field; how many objects are allowed (min and max).</td></tr>
+    <tr><td>What does the customer have to answer?</td><td>Each question and each answer that stops or refers the risk.</td></tr>
+    <tr><td>How is the price made?</td><td>One factor at a time with the others fixed; boundaries of each band; a hand calculation of the whole quote; rounding.</td></tr>
+    <tr><td>What stops or refers the risk?</td><td>Each underwriting rule and its boundary, the kind (Block Quote or Block Bind), who approves.</td></tr>
+    <tr><td>What is covered, and what is not?</td><td>Coverage limits, deductibles and exclusions; a loss type with no coverage.</td></tr>
+    <tr><td>What happens in the life of the policy?</td><td>Change, renewal, cancellation, reinstatement, billing and documents for this line, the same as for auto.</td></tr>
+    <tr><td>What happens in a claim?</td><td>The exposures created, deductible once, limits, authority and closing (see the <a href="guide-claimcenter.html">claims guide</a>).</td></tr>
+  </table>
+</div>
+</body>
+</html>

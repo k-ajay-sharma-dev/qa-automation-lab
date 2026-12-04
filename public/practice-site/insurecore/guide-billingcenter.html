@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide: billing (BillingCenter-style) - InsureCore</title>
+  <link rel="stylesheet" href="ic.css">
+</head>
+<body style="background:#e9edf1">
+<div class="doc">
+  <h1>Guide: billing (the BillingCenter side)</h1>
+  <p><a href="guides.html">All guides</a> &nbsp;|&nbsp; <a href="guide-policycenter.html">Policy guide</a> &nbsp;|&nbsp; <a href="guide-claimcenter.html">Claims guide</a> &nbsp;|&nbsp; <a href="lines-of-business.html">Lines of business</a> &nbsp;|&nbsp; <a href="index.html">Open the application</a></p>
+  <p>The billing system turns a policy's premium into invoices, collects the money, and acts when the customer does not pay. It is driven by <b>time</b>: due dates, grace periods and notices. That is why billing tests need a controllable clock. In InsureCore this is the <b>Billing</b> tab, the Test Lab billing date and the Administration batch.</p>
+
+  <h2>1. The vocabulary</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th><th>In InsureCore</th></tr>
+    <tr><td>Billing account / policy period</td><td>The money side of a policy term. A renewal gets its own.</td><td>Billing &gt; Billing Accounts &gt; policy number.</td></tr>
+    <tr><td>Payment plan</td><td>How the premium is split: pay in full (discount), quarterly, monthly.</td><td>Pay in Full 3% discount; Quarterly $5 fee; Monthly 20% down and $3 fee (BIL-1 to BIL-5).</td></tr>
+    <tr><td>Invoice</td><td>A request for money with a due date. States: Planned, Billed, Past Due, Paid, Void.</td><td>Invoice list of the billing account.</td></tr>
+    <tr><td>Charge</td><td>A line that creates an amount owed: premium, fees, a policy change, a returned payment fee.</td><td>Premium installments, Policy change invoices, Returned payment fee.</td></tr>
+    <tr><td>Payment</td><td>Money received: method, reference, date. It is applied to invoices, oldest first.</td><td>Make Payment (PMT-1 to PMT-4).</td></tr>
+    <tr><td>Allocation</td><td>Which invoice a payment pays; the rest becomes a credit.</td><td>Oldest first; overpayment is a credit balance (PMT-3).</td></tr>
+    <tr><td>Reversal</td><td>A payment taken back (returned check): reopens the invoices and adds a fee.</td><td>Reverse, $25 returned payment fee (PMT-5).</td></tr>
+    <tr><td>Refund / disbursement</td><td>Paying money back to the customer, never more than the credit.</td><td>Issue Refund (PMT-6).</td></tr>
+    <tr><td>Delinquency</td><td>The process for unpaid invoices: grace period, past-due notice, notice of cancellation, cancellation.</td><td>Day 6 notice, day 11 notice of cancellation, cancellation at the later of due + 21 and notice + 10 (DEL-1 to DEL-4).</td></tr>
+    <tr><td>Reinstatement</td><td>Putting a cancelled policy back, with a recorded lapse.</td><td>Within 30 days and with the balance paid (DEL-5, DEL-6).</td></tr>
+    <tr><td>Batch process</td><td>The nightly job that moves invoices and delinquency forward.</td><td>Run Billing Batch (Administration or Test Lab).</td></tr>
+  </table>
+  <p>A real billing suite also has commission and producer statements, agency billing, direct bill versus agency bill, multi-currency, collateral, and many more workflows. Their ideas are the same: money in, money out, and a state machine driven by dates.</p>
+
+  <h2>2. The life of a billing account</h2>
+  <ol>
+    <li>Policy bound: the account and the invoices of the plan are created.</li>
+    <li>Invoices move from Planned to Billed to Past Due as the billing date advances.</li>
+    <li>Payments arrive and are applied; a surplus is a credit.</li>
+    <li>If an invoice is past due the batch sends the notices and may start a pending cancellation.</li>
+    <li>Payment of the past-due amount withdraws the notice.</li>
+    <li>Otherwise the policy is cancelled for non-payment; the balance owed is the unearned premium logic and fees (DEL-4).</li>
+    <li>The customer may reinstate within 30 days after paying.</li>
+  </ol>
+
+  <h2>3. The rules that matter most for testers</h2>
+  <ul>
+    <li><b>The invoices add up</b> to the total of the policy exactly; rounding goes to the last invoice (BIL-5).</li>
+    <li><b>Dates drive everything.</b> Test the days on each side of a rule: day 5 and 6, day 10 and 11, the cancellation date, day 30 and 31 for reinstatement.</li>
+    <li><b>Allocation order</b> is part of the contract: oldest invoice first (PMT-3).</li>
+    <li><b>Reversal and refund</b> are money going backwards: check the fee, the credit and that a refund never exceeds the credit.</li>
+    <li><b>Idempotence</b>: running the batch twice on the same day must not send a notice twice.</li>
+  </ul>
+
+  <h2>4. Test ideas by screen</h2>
+  <table>
+    <tr><th>Place</th><th>Test ideas</th><th>Requirements</th><th>Labs</th></tr>
+    <tr><td>Schedules on bind</td><td>One schedule per plan, fee on installments only, parts add up to the total.</td><td>BIL-1 to BIL-5</td><td>INS-304, INS-101, INS-501</td></tr>
+    <tr><td>Make Payment</td><td>Amount limits, method and reference rules, date window, cash limit, application order.</td><td>PMT-1 to PMT-4</td><td>INS-105, INS-504</td></tr>
+    <tr><td>Reversal, credit, refund</td><td>Fee, reopened invoices, credit after overpayment, refund over credit refused.</td><td>PMT-5, PMT-6</td><td>INS-105, INS-504, INS-604, INS-109</td></tr>
+    <tr><td>Billing date and batch</td><td>Grace period, past due notice, notice of cancellation, cancellation date, payment withdraws the notice, batch twice.</td><td>DEL-1 to DEL-3</td><td>INS-103, INS-406, INS-1102</td></tr>
+    <tr><td>Cancellation for non-payment</td><td>Balance owed, voided invoices, who is affected.</td><td>DEL-4</td><td>INS-106, INS-605</td></tr>
+    <tr><td>Reinstatement</td><td>Balance first, 30 day window, lapse and claims in the lapse.</td><td>DEL-5, DEL-6</td><td>INS-106, INS-1206</td></tr>
+    <tr><td>Change and renewal</td><td>A change makes a new invoice; a renewal makes a new account.</td><td>CHG-4, REN-3</td><td>INS-201, INS-505</td></tr>
+  </table>
+
+  <h2>5. Typical defects (what hunters find here)</h2>
+  <ul>
+    <li>Installments rounded up so the invoices exceed the total.</li>
+    <li>Fee on the down payment invoice.</li>
+    <li>Payment applied to the newest invoice.</li>
+    <li>Overpayment lost instead of credit.</li>
+    <li>Past-due notice one day early, cancellation on the notice day.</li>
+    <li>Reversal without the returned payment fee.</li>
+    <li>Reinstatement without payment; refund above the credit.</li>
+  </ul>
+
+  <h2>6. Automating it</h2>
+  <ul>
+    <li>Control the clock (<code>PUT /clock</code> in the API, Test Lab in the UI) and always put it back in the clean-up.</li>
+    <li>Run the batch through <code>POST /billing/batch-runs</code> and assert the returned actions.</li>
+    <li>Read amounts from the invoice list and compare the sum with the policy total in a helper.</li>
+  </ul>
+</div>
+</body>
+</html>

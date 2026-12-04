@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Guide: claims (ClaimCenter-style) - InsureCore</title>
+  <link rel="stylesheet" href="ic.css">
+</head>
+<body style="background:#e9edf1">
+<div class="doc">
+  <h1>Guide: claims (the ClaimCenter side)</h1>
+  <p><a href="guides.html">All guides</a> &nbsp;|&nbsp; <a href="guide-policycenter.html">Policy guide</a> &nbsp;|&nbsp; <a href="guide-billingcenter.html">Billing guide</a> &nbsp;|&nbsp; <a href="lines-of-business.html">Lines of business</a> &nbsp;|&nbsp; <a href="index.html">Open the application</a></p>
+  <p>The claims system handles what happens after a loss: it records the loss, checks that the policy covers it, sets aside money, pays, and closes the file. Money leaves the company here, so authority limits, audit trails and the link to the policy are the heart of testing. In InsureCore this is the <b>Claim</b> tab (New Claim, claim file, reserve and payment screens).</p>
+
+  <h2>1. The vocabulary</h2>
+  <table>
+    <tr><th>Term</th><th>Meaning</th><th>In InsureCore</th></tr>
+    <tr><td>FNOL</td><td>First notice of loss: the first report of the loss.</td><td>New Claim wizard (policy, basic information, review).</td></tr>
+    <tr><td>Coverage verification</td><td>Was the policy in force on the loss date, and does it cover this kind of loss?</td><td>Review step: Verified or Not verified (CLM-4, CLM-5).</td></tr>
+    <tr><td>Claim</td><td>The file for one loss.</td><td>Numbers CL0007001 and up.</td></tr>
+    <tr><td>Exposure</td><td>One thing the insurer may have to pay for: damage to the insured car, damage to a third party, an injury.</td><td>Vehicle Damage, Glass Damage, Third-Party Property Damage, Bodily Injury (CLM-6).</td></tr>
+    <tr><td>Reserve</td><td>The money set aside for an exposure; it is an estimate, not a payment.</td><td>Set Reserve screen (RES-1 to RES-3).</td></tr>
+    <tr><td>Payment</td><td>Money paid out, net of the deductible, within the authority of the user.</td><td>New Payment screen (PAY-1 to PAY-6).</td></tr>
+    <tr><td>Authority</td><td>How much a role may reserve or pay alone; above it a supervisor decides.</td><td>Adjuster $10,000 reserve and $5,000 payment; Supervisor $100,000 and $25,000.</td></tr>
+    <tr><td>Closure and reopening</td><td>A claim with all work done is closed; reopening is controlled.</td><td>Close Claim (CLS-1, CLS-2), Reopen (CLS-3).</td></tr>
+    <tr><td>Activity and note</td><td>Work items and the audit trail of the claim.</td><td>Desktop activities, Notes panel.</td></tr>
+  </table>
+  <p>A real claims suite also has recoveries, subrogation, salvage, assignment rules, service providers, fraud scoring and litigation. They are not in InsureCore; the ideas below (authority, state, money consistency) carry over to them.</p>
+
+  <h2>2. The life of a claim</h2>
+  <ol>
+    <li><b>FNOL</b>: find the policy (CLM-1), enter the loss data (CLM-2, CLM-3).</li>
+    <li><b>Coverage check</b>: policy status, loss date inside the period, no lapse, coverage present. A failed check blocks Finish.</li>
+    <li><b>Exposures</b> are created from the loss type and the coverage.</li>
+    <li><b>Reserve</b> each exposure; a higher reserve needs a supervisor.</li>
+    <li><b>Pay</b>: deductible first, then net payments; above the limit the payment waits for a supervisor.</li>
+    <li><b>Approve or reject</b>: approval makes it Paid; rejection gives the deductible back.</li>
+    <li><b>Close</b> exposures (a Final payment closes it), then the claim; only a supervisor reopens.</li>
+  </ol>
+
+  <h2>3. The rules that matter most for testers</h2>
+  <ul>
+    <li><b>Money must add up:</b> Total Reserve, Total Paid (only Paid), Pending Approval and Remaining Reserve are related by one formula (PAY-5). Check it after every action.</li>
+    <li><b>Authority boundaries</b> are exact: net exactly $5,000.00 is Paid, $5,000.01 waits; reserve exactly $10,000 is accepted for an Adjuster (RES-2, PAY-4).</li>
+    <li><b>Nobody approves own work</b>: the Adjuster cannot approve (ROL-6).</li>
+    <li><b>Date rules against the policy</b>: before the effective date, after the expiration, after a cancellation, inside a lapse after a reinstatement (CLM-3, CLM-4, DEL-6).</li>
+    <li><b>State rules</b>: a claim cannot close with an open exposure or a pending payment (CLS-2).</li>
+  </ul>
+
+  <h2>4. Test ideas by screen</h2>
+  <table>
+    <tr><th>Screen</th><th>Test ideas</th><th>Requirements</th><th>Labs</th></tr>
+    <tr><td>New Claim</td><td>Unknown policy, empty form, injuries without police report, liability without third party, future and old loss dates, Bound-only policy, no collision coverage.</td><td>CLM-1 to CLM-6</td><td>INS-102, INS-601, INS-602, INS-1205</td></tr>
+    <tr><td>Set Reserve</td><td>Format, role limit, the floor of paid plus pending, reason required.</td><td>RES-1 to RES-3</td><td>INS-901</td></tr>
+    <tr><td>New Payment</td><td>Fields, reserve check, deductible, limit boundary, Final payment.</td><td>PAY-1 to PAY-6</td><td>INS-902, INS-404, INS-503</td></tr>
+    <tr><td>Approvals</td><td>Queue of the supervisor, approve, reject (deductible given back), re-pay.</td><td>PAY-4, ROL-6</td><td>INS-603, INS-506</td></tr>
+    <tr><td>Close and reopen</td><td>Every blocker listed, who can reopen.</td><td>CLS-1 to CLS-3</td><td>INS-903, INS-104</td></tr>
+    <tr><td>Claim and policy together</td><td>A change reaches the claim form, a lapse blocks a loss, a cancellation blocks a later loss.</td><td>CLM-4, DEL-6</td><td>INS-502, INS-106</td></tr>
+    <tr><td>Financials</td><td>Total Paid, pending and remaining after each step.</td><td>PAY-5</td><td>INS-403, INS-506</td></tr>
+  </table>
+
+  <h2>5. Typical defects (what hunters find here)</h2>
+  <ul>
+    <li>Deductible not taken, or taken twice.</li>
+    <li>Pending payments counted as paid in the summary.</li>
+    <li>A claim closed with open exposures.</li>
+    <li>Off-by-one-cent at an authority limit.</li>
+    <li>A loss accepted outside the policy dates.</li>
+    <li>Rejection that does not restore the deductible.</li>
+  </ul>
+  <p>Practise them in the defect hunts: INS-108, INS-403, INS-404, INS-1205.</p>
+
+  <h2>6. Automating it</h2>
+  <ul>
+    <li>Create the policy through the API; use the UI for the claim path under test.</li>
+    <li>Assert the money relations (Total Paid plus Remaining and so on), not only the status text.</li>
+    <li>Use two logins in one test for approval flows and switch users cleanly.</li>
+  </ul>
+</div>
+</body>
+</html>

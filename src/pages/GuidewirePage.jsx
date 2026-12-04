@@ -8,6 +8,11 @@ import { useLessonsRead } from '../store/lessons.js'
 // Everything about the Guidewire-style insurance lab lives here and under /insurance (the practice problems).
 const PAGES = [
   ['insurecore/index.html', 'InsureCore PolicyHub', 'The application under test: policy, claims and billing. Log in as any role, or start a lab ticket from the guide on the right of the app.'],
+  ['insurecore/guides.html', 'Guides: policy, claims, billing', 'Start here. Explains the three parts of an enterprise insurance suite and where each one is in the application.'],
+  ['insurecore/guide-policycenter.html', 'Policy guide (PolicyCenter side)', 'Accounts, submissions, rating, underwriting, change, renewal, cancellation: ideas, rules and test ideas.'],
+  ['insurecore/guide-claimcenter.html', 'Claims guide (ClaimCenter side)', 'First notice of loss, exposures, reserves, payments, authority, closing: ideas, rules and test ideas.'],
+  ['insurecore/guide-billingcenter.html', 'Billing guide (BillingCenter side)', 'Payment plans, invoices, payments, delinquency, reinstatement: ideas, rules and test ideas.'],
+  ['insurecore/lines-of-business.html', 'Lines of business', 'Auto, home, commercial property, liability, workers compensation and more: what differs and what to test.'],
   ['insurecore/requirements.html', 'Business requirements', 'Roles, rating, underwriting, claims, billing, delinquency, change, renewal and API rules, with requirement IDs.'],
   ['insurecore/walkthrough.html', 'Manual walkthrough', 'A step-by-step manual test script with expected results, from login to time travel.'],
 ]
