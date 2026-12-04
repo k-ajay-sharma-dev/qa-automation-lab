@@ -9,8 +9,8 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto, release 1 (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
-  <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
+  <p>Personal Auto, releases 1 (policy) and 2 (claims) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
   <table>
@@ -18,6 +18,8 @@
     <tr><td class="rid">ROL-1</td><td>Producer can create accounts, create and quote submissions, request approval and bind.</td></tr>
     <tr><td class="rid">ROL-2</td><td>Underwriter can do everything a Producer can and is the only role that can approve a referred underwriting issue.</td></tr>
     <tr><td class="rid">ROL-3</td><td>Only an Administrator can open the Administration tab. Other roles see an Access denied message.</td></tr>
+    <tr><td class="rid">ROL-5</td><td>Only an Adjuster or Claims Supervisor can create a claim, set a reserve, make a payment or close a claim. Producers, Underwriters and Administrators can open a claim but see it read only.</td></tr>
+    <tr><td class="rid">ROL-6</td><td>Only a Claims Supervisor can approve or reject a pending payment and reopen a closed claim.</td></tr>
     <tr><td class="rid">ROL-4</td><td>A locked user cannot log in. A wrong password shows a generic message that does not say which part was wrong.</td></tr>
   </table>
 
@@ -90,12 +92,49 @@
     <tr><td class="rid">CAN-4</td><td>The policy then shows status Canceled with the date, reason and refund, and a Transactions line.</td></tr>
   </table>
 
+  <h2>9. Claims (release 2)</h2>
+  <p>A claim is created with <b>Claim &gt; New Claim</b> (three steps: Find Policy, Basic Information, Review and Finish). The claim file shows the loss, the financials, one exposure per coverage that is hit, the payments and a history.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CLM-1</td><td>The policy is found by its exact number (any letter case). An unknown number shows an error and the wizard cannot continue.</td></tr>
+    <tr><td class="rid">CLM-2</td><td>Required: loss date (MM/DD/YYYY), loss type, location (3+ characters), at fault, injuries, driver, vehicle, reported by, reporter name, description (10+ characters). Police report number is required when injuries is Yes. Third party name is required for a Liability loss.</td></tr>
+    <tr><td class="rid">CLM-3</td><td>The loss date cannot be in the future and cannot be more than 365 days ago.</td></tr>
+    <tr><td class="rid">CLM-4</td><td><b>Coverage verification.</b> The policy must be In Force. A Bound policy that was never issued is not in force. The loss date must be on or after the policy effective date, before the expiration date and before the cancellation date if the policy was canceled. When verification fails the claim cannot be created.</td></tr>
+    <tr><td class="rid">CLM-5</td><td>Collision losses need Collision coverage, Comprehensive and Glass losses need Comprehensive coverage. Without it the claim is created with no exposure and a warning. Liability losses always have coverage.</td></tr>
+    <tr><td class="rid">CLM-6</td><td><b>Exposures</b> created automatically: Vehicle Damage or Glass Damage (first party, with the policy deductible), Third-Party Property Damage (Liability), and a Bodily Injury exposure when injuries is Yes. A claim with injuries is flagged for Claims Supervisor review. Reserves start at $0.00.</td></tr>
+  </table>
+  <h3>Reserves</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">RES-1</td><td>A reserve is a dollar amount of 0 or more with at most 2 decimals, and a reason is required.</td></tr>
+    <tr><td class="rid">RES-2</td><td>Authority per exposure: Adjuster up to $10,000.00, Claims Supervisor up to $100,000.00. A higher value is refused.</td></tr>
+    <tr><td class="rid">RES-3</td><td>A reserve cannot be set below the amount already paid plus pending payments on the exposure.</td></tr>
+  </table>
+  <h3>Payments</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">PAY-1</td><td>Payee, payment type (Partial or Final) and a gross amount above 0 with at most 2 decimals are required.</td></tr>
+    <tr><td class="rid">PAY-2</td><td><b>Deductible.</b> The deductible left on a first-party exposure is taken from the first payments: deductible applied = the smaller of the gross amount and the deductible left. Net payment = gross - deductible applied. Liability exposures have no deductible. A rejected payment gives its deductible back.</td></tr>
+    <tr><td class="rid">PAY-3</td><td>The net payment plus payments waiting for approval cannot exceed the reserve. The message tells the user to increase the reserve first.</td></tr>
+    <tr><td class="rid">PAY-4</td><td><b>Payment authority</b> on the net amount: an Adjuster pays up to and including $5,000.00 at once (status Paid); above that the payment is Pending Approval. A Claims Supervisor pays up to and including $25,000.00; above that the payment is refused.</td></tr>
+    <tr><td class="rid">PAY-5</td><td>Total Paid counts only payments with status Paid. Pending Approval is shown separately. Remaining Reserve = Total Reserve - Total Paid - Pending.</td></tr>
+    <tr><td class="rid">PAY-6</td><td>A Final payment, once paid, closes its exposure and releases any unused reserve (reserve becomes the amount paid).</td></tr>
+  </table>
+  <h3>Closing</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CLS-1</td><td>An exposure cannot be closed while it has a payment waiting for approval.</td></tr>
+    <tr><td class="rid">CLS-2</td><td>A claim cannot be closed while an exposure is open or a payment is waiting for approval. The message lists each blocker.</td></tr>
+    <tr><td class="rid">CLS-3</td><td>A closed claim cannot be edited. Only a Claims Supervisor can reopen it.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Collision claim, deductible $500, reserve $7,500. The Adjuster pays $6,000.00 gross: deductible applied $500.00, net <b>$5,500.00</b>. That is above $5,000.00, so the payment is Pending Approval. Total Paid stays $0.00, Pending is $5,500.00, Remaining Reserve is $2,000.00. After the Supervisor approves: Total Paid $5,500.00, Pending $0.00, deductible left $0.00.</div>
+
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>
   <ol>
     <li>Read sections 2 to 7 and write test cases: positive, negative and boundary (for example effective date today, yesterday and day 61; a driver turning 25 on the effective date).</li>
     <li>Execute them. For every mismatch write a defect report: title, steps, expected result (with the requirement ID), actual result, severity.</li>
-    <li>Open the <b>Test Lab</b> (purple button in the application). Choose <b>Mystery mode</b>: five seeded defects become active and are not named. Find as many as you can, then reveal the answer key and compare.</li>
+    <li>Open the <b>Test Lab</b> (purple button in the application). Choose <b>Mystery: policy</b> or <b>Mystery: claims</b>: five seeded defects become active and are not named. Find as many as you can, then reveal the answer key and compare.</li>
   </ol>
   <h3>Good test charters</h3>
   <ul>
@@ -104,6 +143,9 @@
     <li>Data integrity: edit data after quoting; use Back and Next; open the same submission after logging out and in.</li>
     <li>Roles: try each page as each role; try the browser Back button after logging out.</li>
     <li>Dates: leap day, month end, 6 month versus 12 month terms for the expiration date.</li>
+    <li>Claims: loss dates on the effective date, the day before, the expiration date and the cancellation date; a canceled policy; a policy that is Bound but not issued.</li>
+    <li>Money: pay exactly $5,000.00, $5,000.01 and $25,000.01; pay more than the reserve; pay twice against a deductible; reject a payment and pay again.</li>
+    <li>Roles: walk one claim as Adjuster, Supervisor and Producer and compare what each can do.</li>
   </ul>
   <h3>Defect report template</h3>
   <table>

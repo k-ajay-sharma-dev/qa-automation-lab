@@ -7,6 +7,8 @@ var IC = (function () {
     agent1: { pw: 'Test@123', name: 'Alex Producer', role: 'Producer' },
     uw1: { pw: 'Test@123', name: 'Una Underwriter', role: 'Underwriter' },
     admin1: { pw: 'Test@123', name: 'Adam Admin', role: 'Administrator' },
+    adj1: { pw: 'Test@123', name: 'Adam Adjuster', role: 'Adjuster' },
+    sup1: { pw: 'Test@123', name: 'Sara Supervisor', role: 'Claims Supervisor' },
     locked1: { pw: 'Test@123', name: 'Lena Locked', role: 'Producer', locked: true },
   }
 
@@ -29,6 +31,14 @@ var IC = (function () {
     { id: 'D10', area: 'Accounts', sev: 'Medium', text: 'A duplicate account (same name and date of birth) is created without warning.', where: 'New Account.' },
     { id: 'D11', area: 'Rating', sev: 'High', text: 'Driver age is calculated from the year only, so a driver whose birthday is after the effective date is treated one year too old.', where: 'Driver aged 24 who turns 25 later in the effective year.' },
     { id: 'D12', area: 'Validation', sev: 'Low', text: 'The accidents field accepts negative numbers.', where: 'Drivers step.' },
+    { id: 'D13', area: 'Claims', sev: 'High', text: 'A claim is accepted for a loss date before the policy effective date.', where: 'New Claim, coverage verification.' },
+    { id: 'D14', area: 'Claims', sev: 'Medium', text: 'A loss date in the future is accepted.', where: 'New Claim, basic information.' },
+    { id: 'D15', area: 'Claims', sev: 'High', text: 'The deductible is not subtracted from the first payment.', where: 'New Payment: net amount equals gross amount.' },
+    { id: 'D16', area: 'Claims', sev: 'High', text: 'A payment above the remaining reserve is accepted.', where: 'New Payment on an exposure with a small reserve.' },
+    { id: 'D17', area: 'Claims', sev: 'Medium', text: 'An Adjuster payment of exactly $5,000.00 needs approval (limit is "up to and including" $5,000.00).', where: 'Payment boundary at the adjuster authority.' },
+    { id: 'D18', area: 'Claims', sev: 'High', text: 'A claim can be closed while exposures are still open.', where: 'Close Claim.' },
+    { id: 'D19', area: 'Claims', sev: 'Medium', text: 'Total Paid on the claim summary includes payments that are still pending approval.', where: 'Financials panel after an Adjuster payment above $5,000.' },
+    { id: 'D20', area: 'Claims', sev: 'High', text: 'A loss after the policy cancellation date is still treated as covered.', where: 'New Claim on a canceled policy.' },
   ]
 
   function safeGet(k) { try { return localStorage.getItem(k) } catch (e) { return null } }
@@ -58,8 +68,8 @@ var IC = (function () {
   function enabled() { try { return JSON.parse(safeGet(DEF_KEY) || '{"mode":"off","ids":[]}') } catch (e) { return { mode: 'off', ids: [] } } }
   function setDefects(cfg) { safeSet(DEF_KEY, JSON.stringify(cfg)) }
   function def(id) { return enabled().ids.indexOf(id) !== -1 }
-  function mysteryPick(n) {
-    var pool = DEFECTS.map(function (d) { return d.id })
+  function mysteryPick(n, area) {
+    var pool = DEFECTS.filter(function (d) { return !area || (area === 'Claims') === (d.area === 'Claims') }).map(function (d) { return d.id })
     var out = []
     while (out.length < n) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
     return out.sort()
@@ -84,6 +94,7 @@ var IC = (function () {
     if (db) return db
     try { db = JSON.parse(safeGet(DB_KEY) || 'null') } catch (e) { db = null }
     if (!db) { db = seed(); save() }
+    if (!db.claims) { db.claims = []; db.seq.clm = 7000; seedClaims(db); save() }
     return db
   }
   function save() { safeSet(DB_KEY, JSON.stringify(db)) }
@@ -128,6 +139,7 @@ var IC = (function () {
     d.submissions.push(sub)
     var pol = policyFromSub(sub, d, 'In Force')
     d.policies.push(pol)
+    d.claims = []; d.seq.clm = 7000; seedClaims(d)
     return d
   }
 
@@ -305,7 +317,147 @@ var IC = (function () {
     return { totalDays: total, remaining: remaining, refundBase: refundBase, penalty: penalty, refund: r2(refundBase - penalty), earned: earnedFactor }
   }
 
+
+  // ---------------- claims ----------------
+  var CLAIM_LIMIT = { Adjuster: 5000, 'Claims Supervisor': 25000 }
+  var RESERVE_LIMIT = { Adjuster: 10000, 'Claims Supervisor': 100000 }
+  var LOSS_TYPES = ['Collision', 'Comprehensive', 'Glass', 'Liability']
+  var REASONS = ['Initial estimate', 'Repair estimate received', 'Total loss valuation', 'Legal review', 'Medical report received']
+
+  function claimNumber(n) { return 'CL' + ('0000000' + n).slice(-7) }
+  function coverageFor(pol, type) {
+    var c = pol.data.cov
+    if (type === 'Collision') return c.coll !== 'None' ? { ok: true, cov: 'Collision', ded: +c.coll } : { ok: false, msg: 'The policy has no Collision coverage.' }
+    if (type === 'Comprehensive' || type === 'Glass') return c.comp !== 'None' ? { ok: true, cov: 'Comprehensive', ded: +c.comp } : { ok: false, msg: 'The policy has no Comprehensive coverage.' }
+    return { ok: true, cov: 'Liability', ded: 0 }
+  }
+  function lossCheck(pol, lossIso) {
+    if (pol.status === 'Bound') return { ok: false, msg: 'Policy ' + pol.number + ' is Bound but has not been issued, so it is not in force.' }
+    if (lossIso < pol.eff && !def('D13')) return { ok: false, msg: 'The loss date is before the policy effective date (' + fmtDate(pol.eff) + ').' }
+    if (lossIso >= pol.exp) return { ok: false, msg: 'The loss date is on or after the policy expiration date (' + fmtDate(pol.exp) + ').' }
+    if (pol.status === 'Canceled' && pol.canceled && lossIso >= pol.canceled.date && !def('D20')) return { ok: false, msg: 'The policy was canceled effective ' + fmtDate(pol.canceled.date) + '.' }
+    return { ok: true }
+  }
+  function validateFnol(f, pol) {
+    var e = []
+    function err(p, m) { e.push({ path: p, msg: m }) }
+    var d = parseDate(f.lossDate)
+    if (!f.lossDate) err('lossDate', 'Loss Date is required.')
+    else if (!d) err('lossDate', 'Loss Date must be in the format MM/DD/YYYY.')
+    else if (d > today() && !def('D14')) err('lossDate', 'Loss Date cannot be in the future.')
+    else if (daysBetween(d, today()) > 365) err('lossDate', 'Losses older than 365 days cannot be reported online. Contact the claims center.')
+    if (!f.lossType) err('lossType', 'Loss Type is required.')
+    if (!f.location || f.location.trim().length < 3) err('location', 'Loss Location is required.')
+    if (!f.desc || f.desc.trim().length < 10) err('desc', 'Description is required and must be at least 10 characters.')
+    if (!f.atFault) err('atFault', 'At fault is required.')
+    if (!f.injuries) err('injuries', 'Injuries is required.')
+    if (f.injuries === 'Yes' && !(f.police || '').trim()) err('police', 'A police report number is required when there are injuries.')
+    if (!f.driver) err('driver', 'Driver is required.')
+    if (!f.vehicle) err('vehicle', 'Vehicle is required.')
+    if (!f.reportedBy) err('reportedBy', 'Reported By is required.')
+    if (!(f.reporter || '').trim()) err('reporter', 'Reporter Name is required.')
+    if (f.lossType === 'Liability' && !(f.thirdParty || '').trim()) err('thirdParty', 'Third party name is required for a Liability loss.')
+    return e
+  }
+  function newExposure(n, type, claimant, cov, ded) { return { n: n, type: type, claimant: claimant, cov: cov, ded: ded, dedLeft: ded, reserve: 0, paid: 0, status: 'Open' } }
+  function createClaim(f, pol, who) {
+    var a = db.accounts.filter(function (x) { return x.id === pol.acct })[0]
+    var lossIso = parseDate(f.lossDate), cov = coverageFor(pol, f.lossType), exp = [], warn = []
+    var insured = acctName(a)
+    if (cov.ok) {
+      if (f.lossType === 'Liability') exp.push(newExposure(1, 'Third-Party Property Damage', f.thirdParty.trim(), 'Liability', 0))
+      else exp.push(newExposure(1, f.lossType === 'Glass' ? 'Glass Damage' : 'Vehicle Damage', insured, cov.cov, cov.ded))
+    } else warn.push(cov.msg + ' No exposure was created for this loss type.')
+    if (f.injuries === 'Yes') exp.push(newExposure(exp.length + 1, 'Bodily Injury', (f.thirdParty || '').trim() || 'Injured party (to be identified)', 'Liability', 0))
+    var id = ++db.seq.clm
+    var c = { id: id, number: claimNumber(id), pol: pol.id, acct: pol.acct, status: 'Open', lossDate: lossIso, reported: today(), lossType: f.lossType, cause: f.cause || '', location: f.location.trim(), desc: f.desc.trim(), atFault: f.atFault, injuries: f.injuries, police: f.police || '',
+      driver: f.driver, vehicle: f.vehicle, reportedBy: f.reportedBy, reporter: f.reporter.trim(), exposures: exp, payments: [], escalated: f.injuries === 'Yes', history: [{ t: new Date().toISOString(), what: 'Claim created (FNOL)', by: who }] }
+    db.claims.push(c); save()
+    return { claim: c, warn: warn }
+  }
+  function exposureTotals(c, e) {
+    var pend = 0
+    c.payments.forEach(function (p) { if (p.exp === e.n && p.status === 'Pending Approval') pend += p.net })
+    return { pending: r2(pend), remaining: r2(e.reserve - e.paid - pend) }
+  }
+  function claimTotals(c) {
+    var res = 0, paid = 0, pend = 0
+    c.exposures.forEach(function (e) { res += e.reserve; paid += e.paid; pend += exposureTotals(c, e).pending })
+    if (def('D19')) paid += pend
+    return { reserve: r2(res), paid: r2(paid), pending: r2(pend), remaining: r2(res - paid - (def('D19') ? 0 : pend)) }
+  }
+  function validateReserve(c, e, f, role) {
+    var out = [], amt = Number(f.amount)
+    if (f.amount === '' || f.amount == null || isNaN(amt) || !/^\d+(\.\d{1,2})?$/.test(String(f.amount).trim())) out.push({ path: 'amount', msg: 'New Reserve must be a dollar amount of 0 or more with at most 2 decimals.' })
+    else {
+      var lim = RESERVE_LIMIT[role]
+      if (!lim) out.push({ path: 'amount', msg: 'Your role cannot change reserves.' })
+      else if (amt > lim) out.push({ path: 'amount', msg: 'The reserve exceeds your authority of ' + money(lim) + '. A Claims Supervisor must set it.' })
+      var tot = exposureTotals(c, e)
+      if (amt < e.paid + tot.pending) out.push({ path: 'amount', msg: 'The reserve cannot be lower than the amount already paid or pending (' + money(e.paid + tot.pending) + ').' })
+    }
+    if (!f.reason) out.push({ path: 'reason', msg: 'Reason is required.' })
+    return out
+  }
+  function paymentCalc(e, gross) {
+    var ded = def('D15') ? 0 : Math.min(gross, e.dedLeft)
+    return { ded: r2(ded), net: r2(gross - ded) }
+  }
+  function validatePayment(c, e, f, role) {
+    var out = [], gross = Number(f.gross)
+    if (!CLAIM_LIMIT[role]) out.push({ path: 'gross', msg: 'Your role cannot make payments.' })
+    if (!(f.payee || '').trim()) out.push({ path: 'payee', msg: 'Payee is required.' })
+    if (!f.kind) out.push({ path: 'kind', msg: 'Payment Type is required.' })
+    if (f.gross === '' || isNaN(gross) || !/^\d+(\.\d{1,2})?$/.test(String(f.gross).trim()) || gross <= 0) out.push({ path: 'gross', msg: 'Gross Amount must be a dollar amount greater than 0 with at most 2 decimals.' })
+    else if (CLAIM_LIMIT[role]) {
+      var calc = paymentCalc(e, gross), t = exposureTotals(c, e)
+      if (calc.net > t.remaining + 0.001 && !def('D16')) out.push({ path: 'gross', msg: 'The net payment of ' + money(calc.net) + ' exceeds the remaining reserve of ' + money(t.remaining) + '. Increase the reserve first.' })
+      if (calc.net > CLAIM_LIMIT['Claims Supervisor'] && role === 'Claims Supervisor') out.push({ path: 'gross', msg: 'The net payment exceeds your authority of ' + money(CLAIM_LIMIT['Claims Supervisor']) + '.' })
+    }
+    return out
+  }
+  function paymentRoute(role, net) {
+    var lim = CLAIM_LIMIT[role]
+    if (role === 'Adjuster') return (def('D17') ? net < lim : net <= lim) ? 'Paid' : 'Pending Approval'
+    return net <= lim ? 'Paid' : 'Pending Approval'
+  }
+  function addPayment(c, e, f, role, who) {
+    var gross = r2(Number(f.gross)), calc = paymentCalc(e, gross)
+    var p = { id: c.payments.length + 1, exp: e.n, payee: f.payee.trim(), kind: f.kind, gross: gross, ded: calc.ded, net: calc.net, status: paymentRoute(role, calc.net), by: who, at: new Date().toISOString(), decidedBy: '' }
+    e.dedLeft = r2(e.dedLeft - calc.ded)
+    if (p.status === 'Paid') settle(c, e, p)
+    c.payments.push(p)
+    c.history.push({ t: p.at, what: 'Payment #' + p.id + ' ' + money(p.net) + ' net to ' + p.payee + ' - ' + p.status, by: who })
+    save(); return p
+  }
+  function settle(c, e, p) { e.paid = r2(e.paid + p.net); if (p.kind === 'Final') { e.status = 'Closed'; if (e.reserve > e.paid) e.reserve = e.paid } }
+  function decidePayment(c, p, approve, who) {
+    var e = c.exposures.filter(function (x) { return x.n === p.exp })[0]
+    p.decidedBy = who
+    if (approve) { p.status = 'Paid'; settle(c, e, p) } else { p.status = 'Rejected'; e.dedLeft = r2(e.dedLeft + p.ded) }
+    c.history.push({ t: new Date().toISOString(), what: 'Payment #' + p.id + (approve ? ' approved and paid' : ' rejected'), by: who })
+    save()
+  }
+  function closeClaimCheck(c) {
+    var e = []
+    if (!def('D18')) c.exposures.forEach(function (x) { if (x.status === 'Open') e.push('Exposure ' + x.n + ' (' + x.type + ') is still open.') })
+    c.payments.forEach(function (p) { if (p.status === 'Pending Approval') e.push('Payment #' + p.id + ' is waiting for approval.') })
+    return e
+  }
+  function seedClaims(d) {
+    var pol = d.policies[0]; if (!pol) return
+    var f = { lossDate: fmtDate(addDays(today(), -9)), lossType: 'Collision', cause: 'Rear-end collision', location: 'Congress Ave and 6th St, Austin TX', desc: 'Insured was stopped at a red light and was hit from behind.', atFault: 'No', injuries: 'No', police: '', driver: '1 - John Smith', vehicle: '1 - 2019 Honda Accord', reportedBy: 'Insured', reporter: 'John Smith', thirdParty: '' }
+    var prev = db; db = d
+    var c = createClaim(f, pol, 'system').claim
+    var e = c.exposures[0]; e.reserve = 7500
+    addPayment(c, e, { gross: '6000', payee: 'Capital City Auto Body', kind: 'Partial' }, 'Adjuster', 'Adam Adjuster')
+    db = prev || d
+  }
+
   return {
+    CLAIM_LIMIT: CLAIM_LIMIT, RESERVE_LIMIT: RESERVE_LIMIT, LOSS_TYPES: LOSS_TYPES, REASONS: REASONS,
+    coverageFor: coverageFor, lossCheck: lossCheck, validateFnol: validateFnol, createClaim: createClaim, exposureTotals: exposureTotals, claimTotals: claimTotals,
+    validateReserve: validateReserve, paymentCalc: paymentCalc, validatePayment: validatePayment, paymentRoute: paymentRoute, addPayment: addPayment, decidePayment: decidePayment, closeClaimCheck: closeClaimCheck,
     USERS: USERS, STATES: STATES, LIABILITY: LIABILITY, COLL: COLL, COMP: COMP, STEPS: STEPS, DEFECTS: DEFECTS,
     enabled: enabled, setDefects: setDefects, def: def, mysteryPick: mysteryPick,
     currentUser: currentUser, login: login, logout: logout,
