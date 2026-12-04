@@ -88,7 +88,7 @@
   // ---------- progress ----------
   // { id, started, done: {i: true}, answers: {i: n}, resolved }
   var prog = jget(KEY, null)
-  var ui = { collapsed: false, open: {}, list: !prog }
+  var ui = { collapsed: false, open: {}, list: !prog, groups: {} }
   function save() { jset(KEY, prog) }
   function allLabs() { return LABS.concat(window.ICLabs || []) }
   function labOf(id) { return allLabs().filter(function (l) { return l.id === id })[0] }
@@ -138,8 +138,11 @@
     allLabs().forEach(function (l) { if (groups.indexOf(l.group) < 0) groups.push(l.group) })
     var h = '<p class="lg-dim">Each lab is a work ticket. The steps are its sub-tasks: do them in the application and they tick by themselves. There is no timer. Starting a lab restores the sample data and turns the seeded defects off.</p>'
     groups.forEach(function (g) {
-      h += '<h4>' + esc(g) + '</h4>'
-      allLabs().filter(function (l) { return l.group === g }).forEach(function (l) {
+      var inGroup = allLabs().filter(function (l) { return l.group === g }), nDone = inGroup.filter(function (l) { return sv[l.id] }).length
+      var isOpen = ui.groups[g] != null ? ui.groups[g] : (prog && inGroup.some(function (l) { return l.id === prog.id })) || groups.length <= 3
+      h += '<h4 class="lg-group"><button type="button" data-lab="group" data-g="' + esc(g) + '">' + (isOpen ? '&#9662; ' : '&#9656; ') + esc(g) + ' <span class="lg-dim">' + nDone + '/' + inGroup.length + '</span></button></h4>'
+      if (!isOpen) return
+      inGroup.forEach(function (l) {
         var cur = prog && prog.id === l.id
         h += '<div class="lg-card"><div><span class="lg-key">' + l.key + '</span> ' + (sv[l.id] ? '<span class="lg-pill ok">Done</span>' : cur ? '<span class="lg-pill wip">In progress</span>' : '') + '</div><b>' + esc(l.title) + '</b><div class="lg-dim">' + l.steps.length + ' sub-tasks, user <code>' + l.user + '</code></div>' +
           '<button type="button" class="gw-btn sm" data-lab="' + (cur ? 'resume' : 'start') + '" data-id="' + l.id + '" id="LabGuide-' + l.id + '">' + (cur ? 'Continue' : sv[l.id] ? 'Do it again' : 'Start') + '</button></div>'
@@ -202,6 +205,7 @@
     e.preventDefault()
     if (act === 'toggle') ui.collapsed = !ui.collapsed
     else if (act === 'list') ui.list = true
+    else if (act === 'group') { var gn = el.getAttribute('data-g'), cur0 = ui.groups[gn]; if (cur0 == null) { var inG = allLabs().filter(function (l) { return l.group === gn }); cur0 = (prog && inG.some(function (l) { return l.id === prog.id })) || false }; ui.groups[gn] = !cur0 }
     else if (act === 'resume') ui.list = false
     else if (act === 'start') { startLab(el.getAttribute('data-id')); return }
     else if (act === 'restart') { startLab(prog.id); return }

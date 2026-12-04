@@ -193,3 +193,4 @@ body.lab-on .ws-dock { right: 350px; }
 .lg-opt { display: block; padding: 3px 6px; border: 1px solid #d3dbe4; border-radius: 3px; margin: 3px 0; cursor: pointer; } .lg-opt.right { background: #e3f4e8; border-color: #8cc9a1; } .lg-opt.wrong { background: #fbe9e9; border-color: #e3a3a3; }
 .lg-good { color: #1d5f3a; } .lg-bad { color: #8a1f1f; }
 .lg-step code, .lg-ticket code, .lg-card code { background: #eef2f6; padding: 0 3px; }
+.lg-group { margin: 10px 0 4px; } .lg-group button { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 700; color: #1f4f7b; cursor: pointer; text-align: left; width: 100%; }
