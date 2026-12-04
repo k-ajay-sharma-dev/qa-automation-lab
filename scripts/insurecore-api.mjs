@@ -20,7 +20,7 @@
 //   PUT    /defects                                  { mode: "off" | "all" | "mystery", area?: "Policy"|"Claims"|"Billing", count?: 5 } or { mode: "ids", ids: ["D01"] }
 //   GET    /defects/answer-key                       200 the full defect catalogue (spoilers)
 //   GET    /clock    PUT /clock                      { offsetDays } -> 200 { offsetDays, billingDate }   (the billing date)
-//   POST   /accounts                                 auth · 201 account · 400 VALIDATION_FAILED · 409 DUPLICATE_ACCOUNT
+//   POST   /accounts                                 auth · 201 account · 422 VALIDATION_FAILED · 409 DUPLICATE_ACCOUNT
 //   GET    /accounts?lastName=&state=                auth · 200 { data: [account] }
 //   GET    /accounts/{id}                            auth · 200 · 404 ACCOUNT_NOT_FOUND
 //   POST   /submissions                              auth · { accountId, data? } -> 201 submission (+ Location)
