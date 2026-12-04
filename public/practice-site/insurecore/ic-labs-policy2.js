@@ -35,7 +35,7 @@
         { ask: 'Priya is 68. With only her on the policy, which driver factor do you expect?', title: 'Predict: one driver', options: ['1.00', '1.15', '1.45'], right: 1, reason: 'Drivers aged 65 and over have the factor 1.15 (RAT-4).' },
         { title: 'Add the son as a second driver', how: 'Drivers &gt; Add Driver: Leo Patel, born <code>' + dob(22) + '</code>, license <code>L7654321</code>, NY, 4 years licensed, 0 accidents, 0 violations.', check: function (db) { var s = subOf(db, 1003); return !!s && s.data.drivers.length === 2 && s.data.drivers.some(function (d) { return d.dob === dob(22) }) } },
         { ask: 'Priya (68) and Leo (22) are both on the policy. Which factor does the quote use?', title: 'Predict: two drivers', options: ['1.15, the first driver', '1.45, the highest-risk driver', 'About 1.30, the average'], right: 1, reason: 'The highest factor of all drivers is used (RAT-4): the under-25 factor 1.45.' },
-        { title: 'Quote it', how: 'Go to the Quote and read the lines <b>Driver factor</b> and <b>Rated driver</b>.', check: function (db) { var s = subOf(db, 1003); return !!s && !!s.quote && s.quote.factor === 1.45 } },
+        { title: 'Quote it', how: 'Go to the Quote and read the lines <b>Driver factor</b> and <b>Highest-risk driver</b>.', check: function (db) { var s = subOf(db, 1003); return !!s && !!s.quote && s.quote.factor === 1.45 } },
         { ask: 'The quote names the rated driver. Who should it be?', title: 'Verify: the rated driver', options: ['Priya Patel', 'Leo Patel', 'Both'], right: 1, reason: 'The rated driver is the one with the highest factor: Leo (RAT-4). If the quote names Priya while using 1.45, the display is wrong.' },
       ],
     },
