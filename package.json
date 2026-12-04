@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "check-content": "node scripts/check-content.mjs",
     "api": "node scripts/api-server.mjs",
-    "api:insurecore": "node scripts/insurecore-api.mjs"
+    "api:insurecore": "node scripts/insurecore-api.mjs",
+    "check:lob": "node scripts/insurecore-lob-check.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
