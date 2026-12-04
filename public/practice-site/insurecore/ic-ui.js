@@ -485,6 +485,8 @@
     if (open.length) { say('err', ['Bind is blocked. Underwriter approval is required for:'].concat(open.map(function (i) { return i.msg }))); render(); return }
     var errs = IC.validateAll(sub, 5)
     if (errs.length) { say('err', errs.map(function (e) { return e.msg })); render(); return }
+    var jbe = IC.jobBindCheck(sub)
+    if (jbe) { say('err', [jbe]); render(); return }
     if (sub.kind === 'Change') {
       var cp = find(db.policies, sub.polId); IC.applyChange(sub, cp, user.name)
       say('info', ['The policy change was issued. Premium change: ' + IC.money(sub.quote.change.total) + '.']); go('#/policy/' + cp.id); return

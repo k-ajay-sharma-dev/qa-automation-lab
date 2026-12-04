@@ -312,6 +312,8 @@ route('POST', '/submissions/{id}/bind', async ({ req, m }) => {
   if (s.status !== 'Quoted' || !s.quote) throw err(422, 'NOT_QUOTED', 'The submission must be quoted before it can be bound')
   const open = IC.uwIssues(s).filter((i) => i.sev === 'Block Bind' && !i.approved)
   if (open.length) throw err(422, 'UW_APPROVAL_REQUIRED', 'Underwriter approval is required before binding', open.map((i) => ({ field: i.key, message: i.msg })))
+  const stale = IC.jobBindCheck(s)
+  if (stale) throw err(409, 'POLICY_NOT_AVAILABLE', stale)
   if (s.kind === 'Change') {
     const cp = db().policies.find((x) => x.id === s.polId)
     IC.applyChange(s, cp, u.name)

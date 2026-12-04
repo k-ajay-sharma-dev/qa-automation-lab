@@ -684,6 +684,14 @@ var IC = (function () {
     else if (daysBetween(bd, pol.exp) > 60 && !def('D36')) e.push('A policy can be renewed at most 60 days before it expires. Renewal opens on ' + fmtDate(addDays(pol.exp, -60)) + '.')
     return e
   }
+  function jobBindCheck(sub) {
+    if (!sub.kind) return ''
+    var pol = db.policies.filter(function (x) { return x.id === sub.polId })[0]
+    if (!pol) return 'The policy of this job no longer exists.'
+    if (pol.status !== 'In Force') return 'The ' + sub.kind.toLowerCase() + ' cannot be issued: policy ' + pol.number + ' is ' + pol.status + '. Withdraw this job.'
+    if (sub.kind === 'Renewal' && pol.renewedBy) return 'Policy ' + pol.number + ' was already renewed. Withdraw this job.'
+    return ''
+  }
   function rateChange(sub, pol) {
     var copy = JSON.parse(JSON.stringify(sub)); copy.kind = ''
     copy.data.info.eff = fmtDate(pol.eff)
@@ -721,7 +729,7 @@ var IC = (function () {
   }
 
   return {
-    openJob: openJob, newJob: newJob, changeCheck: changeCheck, renewCheck: renewCheck, rateChange: rateChange, applyChange: applyChange, renewalPolicy: renewalPolicy, addNote: addNote,
+    jobBindCheck: jobBindCheck, openJob: openJob, newJob: newJob, changeCheck: changeCheck, renewCheck: renewCheck, rateChange: rateChange, applyChange: applyChange, renewalPolicy: renewalPolicy, addNote: addNote,
     PLANS: PLANS, METHODS: METHODS, clockOffset: clockOffset, setClock: setClock, billingDate: billingDate, buildBilling: buildBilling, billingView: billingView,
     validateBillingPayment: validateBillingPayment, addBillingPayment: addBillingPayment, reversePayment: reversePayment, validateRefund: validateRefund, issueRefund: issueRefund, reinstateCheck: reinstateCheck, reinstate: reinstate, runBatch: runBatch,
     CLAIM_LIMIT: CLAIM_LIMIT, RESERVE_LIMIT: RESERVE_LIMIT, LOSS_TYPES: LOSS_TYPES, REASONS: REASONS,

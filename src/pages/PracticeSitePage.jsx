@@ -15,6 +15,7 @@ const PAGES = [
   ['dynamic.html', 'Dynamic elements', 'Changing ids, shadow DOM, hover menu, drag and drop'],
   ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy, claims and billing system (Guidewire-style): quote and bind, underwriting, claims, payment plans, delinquency, seeded defects'],
   ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating, claims and billing rules, test charters for the insurance app'],
+  ['insurecore/walkthrough.html', 'InsureCore manual walkthrough', 'Step-by-step manual test script with expected results: accounts, quote and bind, change, renewal, claims, billing, time travel'],
 ]
 
 export default function PracticeSitePage() {
