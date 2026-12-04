@@ -18,6 +18,8 @@
   function acctOf(db, first, last) { return db.accounts.filter(function (a) { return a.id > 1004 && lower(a.first) === first && lower(a.last) === last })[0] }
   function polOf(db, number) { return db.policies.filter(function (p) { return p.number === number })[0] }
 
+  // Other files add labs with window.ICLabs = (window.ICLabs || []).concat([...]) before this file loads, and use ICLabKit.
+  window.ICLabKit = { mmdd: mmdd, lower: lower, acctOf: acctOf, polOf: polOf, esc: esc }
   // ---------- the labs ----------
   // step: { title, how (HTML), check(db) } or { title, ask, options, right, reason }
   var LABS = [
@@ -88,11 +90,12 @@
   var prog = jget(KEY, null)
   var ui = { collapsed: false, open: {}, list: !prog }
   function save() { jset(KEY, prog) }
-  function labOf(id) { return LABS.filter(function (l) { return l.id === id })[0] }
+  function allLabs() { return LABS.concat(window.ICLabs || []) }
+  function labOf(id) { return allLabs().filter(function (l) { return l.id === id })[0] }
   function solved() { return jget(SOLVED, {}) }
 
   function evaluate() {
-    if (!prog || !prog.started) return
+    if (!prog || !prog.started || !labOf(prog.id)) return
     var lab = labOf(prog.id), db = IC.load(), u = IC.currentUser(), changed = false
     for (var i = 0; i < lab.steps.length; i++) {
       if (prog.done[i]) continue
@@ -114,15 +117,17 @@
 
   function render() {
     var scroll = ($g.querySelector('.lg-body') || {}).scrollTop || 0
+    var known = !!(prog && labOf(prog.id))
+    if (prog && !known) ui.list = true
     document.body.classList.toggle('lab-on', !ui.collapsed)
     if (ui.collapsed) {
-      var n = prog ? labOf(prog.id).steps.filter(function (s, i) { return prog.done[i] }).length : 0
+      var n = known ? labOf(prog.id).steps.filter(function (s, i) { return prog.done[i] }).length : 0
       $g.className = 'min'
-      $g.innerHTML = '<button type="button" class="lg-tab" data-lab="toggle" id="LabGuide-open">' + (prog ? esc(labOf(prog.id).key) + ' &nbsp;' + n + '/' + labOf(prog.id).steps.length : 'Insurance Labs') + '</button>'
+      $g.innerHTML = '<button type="button" class="lg-tab" data-lab="toggle" id="LabGuide-open">' + (known ? esc(labOf(prog.id).key) + ' &nbsp;' + n + '/' + labOf(prog.id).steps.length : 'Insurance Labs') + '</button>'
       return
     }
     $g.className = ''
-    var html = '<div class="lg-head"><b>Insurance Lab</b><span class="sp"></span>' + (prog && !ui.list ? '<a data-lab="list">All labs</a>' : '') + '<a data-lab="toggle" id="LabGuide-close">Hide</a></div><div class="lg-body">'
+    var html = '<div class="lg-head"><b>Insurance Lab</b><span class="sp"></span>' + (known && !ui.list ? '<a data-lab="list">All labs</a>' : '') + '<a data-lab="toggle" id="LabGuide-close">Hide</a></div><div class="lg-body">'
     html += (!prog || ui.list) ? listHtml() : labHtml(labOf(prog.id))
     $g.innerHTML = html + '</div>'
     var b = $g.querySelector('.lg-body'); if (b) b.scrollTop = scroll
@@ -130,11 +135,11 @@
 
   function listHtml() {
     var sv = solved(), groups = []
-    LABS.forEach(function (l) { if (groups.indexOf(l.group) < 0) groups.push(l.group) })
+    allLabs().forEach(function (l) { if (groups.indexOf(l.group) < 0) groups.push(l.group) })
     var h = '<p class="lg-dim">Each lab is a work ticket. The steps are its sub-tasks: do them in the application and they tick by themselves. There is no timer. Starting a lab restores the sample data and turns the seeded defects off.</p>'
     groups.forEach(function (g) {
       h += '<h4>' + esc(g) + '</h4>'
-      LABS.filter(function (l) { return l.group === g }).forEach(function (l) {
+      allLabs().filter(function (l) { return l.group === g }).forEach(function (l) {
         var cur = prog && prog.id === l.id
         h += '<div class="lg-card"><div><span class="lg-key">' + l.key + '</span> ' + (sv[l.id] ? '<span class="lg-pill ok">Done</span>' : cur ? '<span class="lg-pill wip">In progress</span>' : '') + '</div><b>' + esc(l.title) + '</b><div class="lg-dim">' + l.steps.length + ' sub-tasks, user <code>' + l.user + '</code></div>' +
           '<button type="button" class="gw-btn sm" data-lab="' + (cur ? 'resume' : 'start') + '" data-id="' + l.id + '" id="LabGuide-' + l.id + '">' + (cur ? 'Continue' : sv[l.id] ? 'Do it again' : 'Start') + '</button></div>'
@@ -179,7 +184,8 @@
   function startLab(id) {
     prog = { id: id, started: false, done: {}, answers: {}, resolved: false }
     save(); ui.list = false; ui.open = {}
-    IC.reset(); IC.setClock(0); IC.setDefects({ mode: 'off', ids: [] })
+    var lb = labOf(id)
+    IC.reset(); IC.setClock(lb.clock || 0); IC.setDefects(lb.defects ? { mode: 'custom', ids: lb.defects } : { mode: 'off', ids: [] })
     try { localStorage.removeItem('insurecore.user') } catch (e) { /* ignore */ }
     location.href = 'index.html'
   }
@@ -205,6 +211,6 @@
     render()
   })
 
-  window.ICLab = { refresh: function () { evaluate(); render() }, labs: LABS }
+  window.ICLab = { refresh: function () { evaluate(); render() }, labs: allLabs }
   evaluate(); render()
 })()
