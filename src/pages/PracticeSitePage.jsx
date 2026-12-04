@@ -13,9 +13,6 @@ const PAGES = [
   ['frames.html', 'Frames', 'An iframe and a nested iframe with a form'],
   ['windows.html', 'Windows', 'New tab and popup window handling'],
   ['dynamic.html', 'Dynamic elements', 'Changing ids, shadow DOM, hover menu, drag and drop'],
-  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy, claims and billing system (Guidewire-style): quote and bind, underwriting, claims, payment plans, delinquency, seeded defects, and guided lab tickets with sub-tasks in a right-hand panel'],
-  ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating, claims and billing rules, test charters for the insurance app'],
-  ['insurecore/walkthrough.html', 'InsureCore manual walkthrough', 'Step-by-step manual test script with expected results: accounts, quote and bind, change, renewal, claims, billing, time travel'],
 ]
 
 export default function PracticeSitePage() {
@@ -59,15 +56,9 @@ export default function PracticeSitePage() {
             </span>
           </div>
           <div className="site-note small">
-            <strong>InsureCore REST API (insurance lab)</strong>
+            <strong>Insurance practice</strong>
             <span className="muted">
-              Same business rules as the InsureCore web app. In the project folder run <code>npm run api:insurecore</code>, then use base URI:
-            </span>
-            <pre className="code-block">{`RestAssured.baseURI = "http://localhost:5182/api/v1";`}</pre>
-            <span className="muted">
-              Log in as agent1, uw1, adj1, sup1, bill1 or admin1 (password Test@123). Accounts, submissions, quote, bind, claims, billing, a
-              movable billing date and a defect switch are available. The API keeps its own data in memory; <code>POST /reset</code> restores the
-              seed. Endpoint list: top of <code>scripts/insurecore-api.mjs</code> and the lessons in the Insurance Lab section.
+              The insurance application, its labs, requirements and REST API are in the <a href="#/guidewire">Guidewire Lab</a> section of the menu.
             </span>
           </div>
         </div>

@@ -1,6 +1,7 @@
 // Line icons for the sidebar (24×24, stroke = currentColor), one per destination.
 const PATHS = {
   path: <path d="M4 19h4l3-7 3 4 2-3 4 6M4 5h16" />,
+  insurance: <path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM9 12l2 2 4-4" />,
   dashboard: <path d="M4 20h16M7 16v-4M12 16V8M17 16v-7" />,
   review: (
     <>

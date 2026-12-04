@@ -5,6 +5,7 @@ import CheatSheetsPage from './pages/CheatSheetsPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import FlashcardsPage from './pages/FlashcardsPage.jsx'
 import FrameworkPage from './pages/FrameworkPage.jsx'
+import GuidewirePage from './pages/GuidewirePage.jsx'
 import LessonsPage from './pages/LessonsPage.jsx'
 import MockPage from './pages/MockPage.jsx'
 import PracticeSitePage from './pages/PracticeSitePage.jsx'
@@ -29,6 +30,8 @@ export default function App() {
           <Route path="/cheatsheets" element={<CheatSheetsPage />} />
           <Route path="/cheatsheets/:slug" element={<CheatSheetsPage />} />
           <Route path="/practice-site" element={<PracticeSitePage />} />
+          <Route path="/guidewire" element={<GuidewirePage />} />
+          <Route path="/guidewire/:tab" element={<GuidewirePage />} />
           <Route path="/framework" element={<FrameworkPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/settings" element={<SettingsPage />} />

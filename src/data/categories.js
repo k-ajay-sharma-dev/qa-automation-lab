@@ -52,7 +52,7 @@ export const CATEGORIES = [
   {
     slug: 'insurance',
     eyebrow: 'insurance domain · ui · api',
-    label: 'Insurance Lab (InsureCore)',
+    label: 'Guidewire Lab practice (InsureCore)',
     blurb: 'Test a Guidewire-style insurance system: read business rules, design test cases, automate the quote and bind wizard, claims and billing through the UI and the REST API.',
   },
   {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { CATEGORIES } from '../data/categories.js'
+import { lessonsInCategory } from '../data/lessons.js'
 import { problems } from '../data/problems.js'
 import { statusOf, useProgress } from '../store/progress.js'
 import { useSyncStatus } from '../sync/status.js'
@@ -131,8 +132,21 @@ function Sidebar({ collapsed, onToggle, onClose }) {
           {item('/flashcards', 'flashcards', 'Flashcards')}
         </div>
         <div className="side-group">
+          <div className="side-group-title">Guidewire Lab</div>
+          {item('/guidewire', 'insurance', 'Lab Home', null, true)}
+          {item('/guidewire/lessons', 'lessons', 'Lessons', <span className="side-count mono">{lessonsInCategory('insurance').length}</span>)}
+          {item(
+            '/insurance',
+            'insurance',
+            'Practice Problems',
+            <span className="side-count mono" title={`${counts.insurance?.solved ?? 0} of ${counts.insurance?.total ?? 0} solved`}>
+              {counts.insurance?.solved ?? 0}/{counts.insurance?.total ?? 0}
+            </span>,
+          )}
+        </div>
+        <div className="side-group">
           <div className="side-group-title">Practice</div>
-          {CATEGORIES.map((c) =>
+          {CATEGORIES.filter((c) => c.slug !== 'insurance').map((c) =>
             item(
               `/${c.slug}`,
               c.slug,
