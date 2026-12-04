@@ -9,8 +9,8 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto, releases 1 (policy) and 2 (claims) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
-  <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
+  <p>Personal Auto, releases 1 (policy), 2 (claims) and 3 (billing) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>bill1</code> (Billing Clerk), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
   <table>
@@ -20,6 +20,7 @@
     <tr><td class="rid">ROL-3</td><td>Only an Administrator can open the Administration tab. Other roles see an Access denied message.</td></tr>
     <tr><td class="rid">ROL-5</td><td>Only an Adjuster or Claims Supervisor can create a claim, set a reserve, make a payment or close a claim. Producers, Underwriters and Administrators can open a claim but see it read only.</td></tr>
     <tr><td class="rid">ROL-6</td><td>Only a Claims Supervisor can approve or reject a pending payment and reopen a closed claim.</td></tr>
+    <tr><td class="rid">ROL-7</td><td>Only a Billing Clerk can record or reverse a payment, issue a refund and reinstate a policy. Every other role sees the billing account read only. Only an Administrator can run the billing batch from Administration.</td></tr>
     <tr><td class="rid">ROL-4</td><td>A locked user cannot log in. A wrong password shows a generic message that does not say which part was wrong.</td></tr>
   </table>
 
@@ -129,12 +130,48 @@
   </table>
   <div class="tip"><b>Worked example.</b> Collision claim, deductible $500, reserve $7,500. The Adjuster pays $6,000.00 gross: deductible applied $500.00, net <b>$5,500.00</b>. That is above $5,000.00, so the payment is Pending Approval. Total Paid stays $0.00, Pending is $5,500.00, Remaining Reserve is $2,000.00. After the Supervisor approves: Total Paid $5,500.00, Pending $0.00, deductible left $0.00.</div>
 
+  <h2>10. Billing (release 3)</h2>
+  <p>Every policy has a billing account created when it is bound. The <b>billing date</b> is the date the billing screens work with. Testers can move it forward in the Test Lab (+1, +7, +30 days) and then run the <b>billing batch</b> (Administration, or the Test Lab) to see invoices go past due, notices go out and policies cancel. Without the batch nothing is sent or canceled.</p>
+  <h3>Payment plans</h3>
+  <p>The plan is chosen on the Policy Info step (default Monthly). The amount to schedule is the policy Total Cost from the quote (premium + policy fee + surcharge).</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">BIL-1</td><td><b>Pay in Full</b>: one invoice due on the effective date. A 3% discount on the premium (before fees) is given. No installment fee.</td></tr>
+    <tr><td class="rid">BIL-2</td><td><b>Quarterly</b>: one invoice every 3 months from the effective date (4 for a 12 month term, 2 for a 6 month term), in equal parts. Installment fee <b>$5.00</b> on every invoice except the first.</td></tr>
+    <tr><td class="rid">BIL-3</td><td><b>Monthly</b>: one invoice a month (12 or 6). The first invoice (down payment) is 20% of the total; the others share the rest equally. Installment fee <b>$3.00</b> on every invoice except the first.</td></tr>
+    <tr><td class="rid">BIL-4</td><td>Cents are never lost or added: the premium parts of all invoices add up exactly to the amount scheduled. The last invoice takes the rounding difference.</td></tr>
+    <tr><td class="rid">BIL-5</td><td>The first invoice is due on the effective date, or on the bind date if that is later, and is billed at once. Other invoices are billed 21 days before their due date and are <i>Planned</i> before that. The due date of invoice <i>n</i> is the effective date plus the plan step times (<i>n</i> - 1) months.</td></tr>
+    <tr><td class="rid">BIL-6</td><td>Invoice status: Planned (not yet billed), Billed (billed, due date not passed), Past Due (due date passed with an amount left), Paid, Void (after cancellation, due after the cancellation date and unpaid).</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Total Cost $517.00, Monthly, 12 months. Down payment = 20% = <b>$103.40</b>. The other 11 invoices share $413.60: 11 x $37.60 = $413.60, plus the $3.00 fee = <b>$40.60</b> each. All invoices together: $103.40 + 11 x $40.60 = <b>$550.00</b> (= $517.00 + 11 fees of $3.00).</div>
+  <h3>Payments</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">PMT-1</td><td>Required: amount (above 0, at most 2 decimals, at most $100,000.00), method, date received (MM/DD/YYYY, not in the future, not more than 60 days ago).</td></tr>
+    <tr><td class="rid">PMT-2</td><td>Reference by method: Check needs a check number of 3 to 10 digits; Credit Card needs the last 4 digits; ACH needs 6 to 12 letters or digits; Cash needs none, and Cash above $1,000.00 is refused.</td></tr>
+    <tr><td class="rid">PMT-3</td><td><b>Allocation.</b> A payment is applied to the oldest open invoice first (by due date), then to the next ones. A payment can prepay Planned invoices. An amount that exceeds all invoices becomes a <b>credit balance</b>.</td></tr>
+    <tr><td class="rid">PMT-4</td><td>A partial payment leaves the rest of the invoice open and the invoice stays Past Due if it was.</td></tr>
+    <tr><td class="rid">PMT-5</td><td><b>Reversal</b> (returned payment): the invoices it paid open again, and a <b>$25.00 returned payment fee</b> invoice is added, due at once. A reason is required.</td></tr>
+    <tr><td class="rid">PMT-6</td><td><b>Refund</b> (Check or ACH) cannot exceed the credit balance. The credit balance drops by the refund.</td></tr>
+  </table>
+  <h3>Delinquency and cancellation for non-payment</h3>
+  <p>Days past due are counted from the due date of the oldest Past Due invoice, on the day the batch runs.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">DEL-1</td><td>A 5 day grace period applies. From day 6 the batch sends one <b>past due notice</b> per delinquency.</td></tr>
+    <tr><td class="rid">DEL-2</td><td>From day 11 the batch sends a <b>notice of cancellation</b>. The cancellation date is the later of (due date + 21 days) and (batch date + 10 days). The policy stays In Force until then and shows a Pending Cancellation banner.</td></tr>
+    <tr><td class="rid">DEL-3</td><td>When the past-due amount is paid in full before the cancellation date the notice is withdrawn and the account is Current again. If not, the next batch on or after the cancellation date cancels the policy (reason Non-payment, source Carrier).</td></tr>
+    <tr><td class="rid">DEL-4</td><td>After cancellation the account owes the <b>earned premium</b>: Total Cost - pro-rata unearned premium (the same refund rule as CAN-3, no short-rate penalty) + installment fees of invoices due up to the cancellation date + any returned payment fees. Paid less than that is a balance owed; paid more is a credit balance.</td></tr>
+    <tr><td class="rid">DEL-5</td><td><b>Reinstatement</b> is allowed within 30 days after the cancellation date and only when the balance owed is paid. The policy goes In Force again and records a <b>lapse</b> from the cancellation date to the reinstatement date.</td></tr>
+    <tr><td class="rid">DEL-6</td><td>A loss with a loss date in the lapse is not covered (see the claims coverage check). A loss after the reinstatement is covered again.</td></tr>
+  </table>
+
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>
   <ol>
     <li>Read sections 2 to 7 and write test cases: positive, negative and boundary (for example effective date today, yesterday and day 61; a driver turning 25 on the effective date).</li>
     <li>Execute them. For every mismatch write a defect report: title, steps, expected result (with the requirement ID), actual result, severity.</li>
-    <li>Open the <b>Test Lab</b> (purple button in the application). Choose <b>Mystery: policy</b> or <b>Mystery: claims</b>: five seeded defects become active and are not named. Find as many as you can, then reveal the answer key and compare.</li>
+    <li>Open the <b>Test Lab</b> (purple button in the application). Choose <b>Mystery: policy</b>, <b>Mystery: claims</b> or <b>Mystery: billing</b>: five seeded defects become active and are not named. Find as many as you can, then reveal the answer key and compare.</li>
   </ol>
   <h3>Good test charters</h3>
   <ul>
@@ -146,6 +183,10 @@
     <li>Claims: loss dates on the effective date, the day before, the expiration date and the cancellation date; a canceled policy; a policy that is Bound but not issued.</li>
     <li>Money: pay exactly $5,000.00, $5,000.01 and $25,000.01; pay more than the reserve; pay twice against a deductible; reject a payment and pay again.</li>
     <li>Roles: walk one claim as Adjuster, Supervisor and Producer and compare what each can do.</li>
+    <li>Billing schedules: bind one policy on each plan and check every invoice amount and due date against BIL-1 to BIL-5 with a calculator.</li>
+    <li>Delinquency timeline: move the billing date to each of day 0, 5, 6, 10, 11 and 21 after a due date and run the batch each time. Write down what you expect first.</li>
+    <li>Payments: pay less, exactly, and more than the balance; pay with each method with a good and a bad reference; reverse a payment and check the fee; refund more than the credit.</li>
+    <li>Cross-module: cancel for non-payment, then file claims with loss dates before the cancellation, during the lapse and after reinstatement.</li>
   </ul>
   <h3>Defect report template</h3>
   <table>

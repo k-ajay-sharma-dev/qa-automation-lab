@@ -7,6 +7,7 @@ var IC = (function () {
     agent1: { pw: 'Test@123', name: 'Alex Producer', role: 'Producer' },
     uw1: { pw: 'Test@123', name: 'Una Underwriter', role: 'Underwriter' },
     admin1: { pw: 'Test@123', name: 'Adam Admin', role: 'Administrator' },
+    bill1: { pw: 'Test@123', name: 'Bella Billing', role: 'Billing Clerk' },
     adj1: { pw: 'Test@123', name: 'Adam Adjuster', role: 'Adjuster' },
     sup1: { pw: 'Test@123', name: 'Sara Supervisor', role: 'Claims Supervisor' },
     locked1: { pw: 'Test@123', name: 'Lena Locked', role: 'Producer', locked: true },
@@ -38,8 +39,22 @@ var IC = (function () {
     { id: 'D17', area: 'Claims', sev: 'Medium', text: 'An Adjuster payment of exactly $5,000.00 needs approval (limit is "up to and including" $5,000.00).', where: 'Payment boundary at the adjuster authority.' },
     { id: 'D18', area: 'Claims', sev: 'High', text: 'A claim can be closed while exposures are still open.', where: 'Close Claim.' },
     { id: 'D19', area: 'Claims', sev: 'Medium', text: 'Total Paid on the claim summary includes payments that are still pending approval.', where: 'Financials panel after an Adjuster payment above $5,000.' },
+    { id: 'D21', area: 'Billing', sev: 'High', text: 'Installments are rounded up one by one, so the invoices add up to more than the policy total.', where: 'Invoice schedule on a Monthly or Quarterly plan.' },
+    { id: 'D22', area: 'Billing', sev: 'Medium', text: 'The installment fee is also charged on the first (down payment) invoice.', where: 'First invoice amount.' },
+    { id: 'D23', area: 'Billing', sev: 'High', text: 'A payment is applied to the newest invoice first instead of the oldest.', where: 'Payment allocation when two invoices are open.' },
+    { id: 'D24', area: 'Billing', sev: 'Medium', text: 'An overpayment disappears: no credit is shown.', where: 'Pay more than the balance due.' },
+    { id: 'D25', area: 'Billing', sev: 'Low', text: 'The past-due notice is sent after 5 days instead of after the 5 day grace period (day 6).', where: 'Run the billing batch on day 5 and day 6 after the due date.' },
+    { id: 'D26', area: 'Billing', sev: 'High', text: 'The policy is canceled on the day the notice of cancellation is sent, not on the cancellation date.', where: 'Run the batch on day 11 after the due date.' },
+    { id: 'D27', area: 'Billing', sev: 'Medium', text: 'Reversing a payment does not charge the $25 returned payment fee.', where: 'Reverse a payment.' },
+    { id: 'D28', area: 'Billing', sev: 'High', text: 'A policy can be reinstated while the cancellation balance is unpaid.', where: 'Reinstate Policy on a policy canceled for non-payment.' },
+    { id: 'D29', area: 'Billing', sev: 'Medium', text: 'A check payment is accepted without a check number.', where: 'Make Payment, method Check.' },
+    { id: 'D30', area: 'Billing', sev: 'High', text: 'Paying the past-due amount does not stop a pending cancellation.', where: 'Pay in full after the notice of cancellation was sent, then run the batch.' },
+    { id: 'D31', area: 'Billing', sev: 'High', text: 'A loss during the lapse before a reinstatement is treated as covered.', where: 'New Claim with a loss date between cancellation and reinstatement.' },
+    { id: 'D32', area: 'Billing', sev: 'High', text: 'A refund larger than the credit balance is allowed.', where: 'Issue Refund.' },
     { id: 'D20', area: 'Claims', sev: 'High', text: 'A loss after the policy cancellation date is still treated as covered.', where: 'New Claim on a canceled policy.' },
   ]
+
+  DEFECTS.sort(function (a, b) { return a.id < b.id ? -1 : 1 })
 
   function safeGet(k) { try { return localStorage.getItem(k) } catch (e) { return null } }
   function safeSet(k, v) { try { localStorage.setItem(k, v) } catch (e) { /* blocked */ } }
@@ -69,7 +84,7 @@ var IC = (function () {
   function setDefects(cfg) { safeSet(DEF_KEY, JSON.stringify(cfg)) }
   function def(id) { return enabled().ids.indexOf(id) !== -1 }
   function mysteryPick(n, area) {
-    var pool = DEFECTS.filter(function (d) { return !area || (area === 'Claims') === (d.area === 'Claims') }).map(function (d) { return d.id })
+    var pool = DEFECTS.filter(function (d) { return !area || (d.area === 'Claims' || d.area === 'Billing' ? d.area : 'Policy') === area }).map(function (d) { return d.id })
     var out = []
     while (out.length < n) out.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
     return out.sort()
@@ -95,6 +110,9 @@ var IC = (function () {
     try { db = JSON.parse(safeGet(DB_KEY) || 'null') } catch (e) { db = null }
     if (!db) { db = seed(); save() }
     if (!db.claims) { db.claims = []; db.seq.clm = 7000; seedClaims(db); save() }
+    var mig = false
+    db.policies.forEach(function (p) { if (!p.billing) { p.billing = buildBilling(p, 'Monthly', p.eff); mig = true } })
+    if (mig) save()
     return db
   }
   function save() { safeSet(DB_KEY, JSON.stringify(db)) }
@@ -108,7 +126,7 @@ var IC = (function () {
       data: {
         product: 'Personal Auto', producer: 'Northwind Insurance Agency (NW-001)',
         qual: { cancelled: '', commercial: '', dui: '' },
-        info: { eff: fmtDate(addDays(today(), 1)), term: '12 Months', state: a ? a.state : '', priorInsurer: '', priorYears: '' },
+        info: { eff: fmtDate(addDays(today(), 1)), term: '12 Months', state: a ? a.state : '', priorInsurer: '', priorYears: '', plan: 'Monthly' },
         drivers: [], vehicles: [],
         cov: { liab: '100/300', coll: '500', comp: '250', um: false, rental: false, roadside: false },
       },
@@ -138,6 +156,8 @@ var IC = (function () {
     sub.quote = rate(sub); sub.status = 'Bound'; sub.maxStep = 8
     d.submissions.push(sub)
     var pol = policyFromSub(sub, d, 'In Force')
+    pol.billing = buildBilling(pol, 'Monthly', pol.eff)
+    pol.billing.payments.push({ id: 1, date: pol.eff, amount: pol.billing.invoices[0].amount, method: 'Check', ref: '1001', status: 'Applied', by: 'system', reason: '' })
     d.policies.push(pol)
     d.claims = []; d.seq.clm = 7000; seedClaims(d)
     return d
@@ -147,11 +167,13 @@ var IC = (function () {
     var eff = parseDate(sub.data.info.eff)
     var months = sub.data.info.term === '6 Months' ? 6 : 12
     var seq = ++dbRef.seq.pol
-    return {
+    var pol = {
       id: seq, number: 'PA' + ('0000000' + seq).slice(-7), acct: sub.acct, sub: sub.id, status: status, eff: eff, exp: addMonths(eff, months),
       term: sub.data.info.term, premium: sub.quote.total, premiumBeforeFees: sub.quote.premium, data: JSON.parse(JSON.stringify(sub.data)),
-      history: [{ t: new Date().toISOString(), what: 'Submission bound', by: 'system' }], canceled: null,
+      history: [{ t: new Date().toISOString(), what: 'Submission bound', by: 'system' }], canceled: null, pendingCancel: null, lapse: null,
     }
+    pol.billing = buildBilling(pol, sub.data.info.plan || 'Monthly', today())
+    return pol
   }
 
   // ---------------- helpers on records ----------------
@@ -253,6 +275,7 @@ var IC = (function () {
         if (daysBetween(today(), eff) > 60) err('info.eff', 'Policy Info: Effective Date cannot be more than 60 days in the future.')
       }
       if (!i.state) err('info.state', 'Policy Info: Base State is required.')
+      if (!i.plan) err('info.plan', 'Policy Info: Payment Plan is required.')
       if (i.priorInsurer && i.priorInsurer !== 'None' && !i.priorYears) err('info.priorYears', 'Policy Info: Years with prior insurer is required when a prior insurer is selected.')
       if (i.priorYears && !/^\d{1,2}$/.test(i.priorYears)) err('info.priorYears', 'Policy Info: Years with prior insurer must be a whole number from 0 to 99.')
     }
@@ -336,6 +359,7 @@ var IC = (function () {
     if (lossIso < pol.eff && !def('D13')) return { ok: false, msg: 'The loss date is before the policy effective date (' + fmtDate(pol.eff) + ').' }
     if (lossIso >= pol.exp) return { ok: false, msg: 'The loss date is on or after the policy expiration date (' + fmtDate(pol.exp) + ').' }
     if (pol.status === 'Canceled' && pol.canceled && lossIso >= pol.canceled.date && !def('D20')) return { ok: false, msg: 'The policy was canceled effective ' + fmtDate(pol.canceled.date) + '.' }
+    if (pol.lapse && lossIso >= pol.lapse.from && lossIso < pol.lapse.to && !def('D31')) return { ok: false, msg: 'The policy was lapsed from ' + fmtDate(pol.lapse.from) + ' to ' + fmtDate(pol.lapse.to) + ' (canceled for non-payment, then reinstated).' }
     return { ok: true }
   }
   function validateFnol(f, pol) {
@@ -454,7 +478,169 @@ var IC = (function () {
     db = prev || d
   }
 
+  // ---------------- billing ----------------
+  var PLANS = ['Pay in Full', 'Quarterly', 'Monthly']
+  var METHODS = ['Check', 'Credit Card', 'ACH', 'Cash']
+  function clockOffset() { return parseInt(safeGet('insurecore.clock') || '0', 10) || 0 }
+  function setClock(n) { safeSet('insurecore.clock', String(n)) }
+  function billingDate() { return addDays(today(), clockOffset()) }
+
+  function buildBilling(pol, plan, created) {
+    var months = pol.term === '6 Months' ? 6 : 12, total = pol.premium, inv = []
+    var first = pol.eff > created ? pol.eff : created
+    var n = plan === 'Pay in Full' ? 1 : plan === 'Quarterly' ? months / 3 : months
+    var step = plan === 'Quarterly' ? 3 : 1
+    var feeEach = plan === 'Quarterly' ? 5 : plan === 'Monthly' ? 3 : 0
+    var discount = 0
+    if (plan === 'Pay in Full') { discount = r2(pol.premiumBeforeFees * 0.03); total = r2(total - discount) }
+    var amounts = []
+    if (n === 1) amounts = [total]
+    else if (plan === 'Monthly') {
+      var f = r2(total * 0.2), each = Math.floor((total - f) / (n - 1) * 100) / 100
+      amounts.push(f)
+      for (var i = 1; i < n; i++) amounts.push(def('D21') ? Math.ceil((total - f) / (n - 1) * 100) / 100 : each)
+    } else {
+      var e1 = Math.floor(total / n * 100) / 100
+      for (var j = 0; j < n; j++) amounts.push(def('D21') ? Math.ceil(total / n * 100) / 100 : e1)
+    }
+    if (!def('D21')) { var sum = amounts.reduce(function (a, b) { return a + b }, 0); amounts[n - 1] = r2(amounts[n - 1] + (total - sum)) }
+    for (var k = 0; k < n; k++) {
+      var due = k === 0 ? first : addMonths(pol.eff, k * step)
+      var fee = (k > 0 || def('D22')) ? feeEach : 0
+      inv.push({ n: k + 1, type: 'Premium', label: n === 1 ? 'Premium in full' : (k === 0 ? 'Down payment' : 'Installment ' + (k + 1) + ' of ' + n), due: due, billDate: k === 0 ? created : addDays(due, -21), premium: r2(amounts[k]), fee: fee, amount: r2(amounts[k] + fee) })
+    }
+    return { plan: plan, created: created, discount: discount, invoices: inv, payments: [], refunds: [], events: [{ d: created, what: 'Billing account created, plan ' + plan }], flags: {} }
+  }
+
+  function billingView(pol, asOf) {
+    var b = pol.billing, canceled = pol.status === 'Canceled' && pol.canceled
+    var paid = 0, reversedN = 0
+    b.payments.forEach(function (p) { if (p.status === 'Applied') paid += p.amount })
+    paid = r2(paid)
+    var invs = b.invoices.map(function (i) { return JSON.parse(JSON.stringify(i)) }).sort(function (a, c) { return a.due < c.due ? -1 : a.due > c.due ? 1 : a.n - c.n })
+    var pool = paid
+    var billed = invs.filter(function (i) { return i.billDate <= asOf }), planned = invs.filter(function (i) { return i.billDate > asOf })
+    var order = billed.concat(planned)
+    if (def('D23')) order = billed.slice().reverse().concat(planned)
+    order.forEach(function (i) { i.applied = r2(Math.min(pool, i.amount)); pool = r2(pool - i.applied) })
+    invs.forEach(function (i) {
+      i.billed = i.billDate <= asOf
+      var done = i.applied >= i.amount - 0.004
+      i.status = done ? 'Paid' : (canceled && i.due > pol.canceled.date) ? 'Void' : !i.billed ? 'Planned' : i.due < asOf ? 'Past Due' : 'Billed'
+      i.open = i.status === 'Billed' || i.status === 'Past Due'
+      i.remaining = r2(i.amount - i.applied)
+    })
+    var due = 0, past = 0, nextDue = null
+    invs.forEach(function (i) { if (i.open) { due += i.remaining; if (i.status === 'Past Due') past += i.remaining; if (!nextDue) nextDue = i } })
+    if (!nextDue) nextDue = invs.filter(function (i) { return i.status === 'Planned' })[0] || null
+    var refunded = 0
+    b.refunds.forEach(function (r) { refunded += r.amount })
+    var credit = def('D24') ? 0 : Math.max(0, r2(pool - refunded)), cancelOwed = 0
+    if (canceled) {
+      var charges = r2(pol.premium - pol.canceled.refund)
+      b.invoices.forEach(function (i) { if (i.due <= pol.canceled.date) charges = r2(charges + i.fee); if (i.type === 'Fee') charges = r2(charges + i.amount) })
+      var net = r2(charges - paid + refunded)
+      cancelOwed = net > 0 ? net : 0
+      credit = net < 0 ? -net : 0
+      due = cancelOwed; past = 0
+    }
+    var state = pol.status === 'Canceled' ? 'Canceled' : pol.pendingCancel ? 'Pending Cancellation' : past > 0 ? 'Past Due' : 'Current'
+    return { invoices: invs, paid: paid, due: r2(due), past: r2(past), credit: r2(credit), nextDue: nextDue, refunded: r2(refunded), cancelOwed: r2(cancelOwed), state: state, total: r2(invs.reduce(function (a, i) { return a + (i.status === 'Void' ? 0 : i.amount) }, 0)) }
+  }
+
+  function validateBillingPayment(pol, f, role, asOf) {
+    var e = [], amt = Number(f.amount)
+    function err(p, m) { e.push({ path: p, msg: m }) }
+    if (role !== 'Billing Clerk') err('amount', 'Only a Billing Clerk can record payments.')
+    if (f.amount === '' || isNaN(amt) || !/^\d+(\.\d{1,2})?$/.test(String(f.amount).trim()) || amt <= 0) err('amount', 'Amount must be a dollar amount greater than 0 with at most 2 decimals.')
+    else if (amt > 100000) err('amount', 'Amount cannot exceed $100,000.00.')
+    if (!f.method) err('method', 'Payment Method is required.')
+    else if (f.method === 'Check' && !/^\d{3,10}$/.test(f.ref || '') && !def('D29')) err('ref', 'A check number of 3 to 10 digits is required.')
+    else if (f.method === 'Credit Card' && !/^\d{4}$/.test(f.ref || '')) err('ref', 'The last 4 digits of the card are required.')
+    else if (f.method === 'ACH' && !/^[A-Za-z0-9]{6,12}$/.test(f.ref || '')) err('ref', 'An ACH confirmation of 6 to 12 letters or digits is required.')
+    else if (f.method === 'Cash' && amt > 1000) err('amount', 'Cash payments above $1,000.00 are not accepted.')
+    var d = parseDate(f.date)
+    if (!f.date) err('date', 'Date Received is required.')
+    else if (!d) err('date', 'Date Received must be in the format MM/DD/YYYY.')
+    else if (d > asOf) err('date', 'Date Received cannot be in the future.')
+    else if (daysBetween(d, asOf) > 60) err('date', 'Date Received cannot be more than 60 days ago.')
+    return e
+  }
+  function addBillingPayment(pol, f, who, asOf) {
+    var b = pol.billing, pay = { id: b.payments.length + 1, date: parseDate(f.date), amount: r2(Number(f.amount)), method: f.method, ref: f.ref || '', status: 'Applied', by: who, reason: '' }
+    b.payments.push(pay)
+    b.events.push({ d: asOf, what: 'Payment #' + pay.id + ' of ' + money(pay.amount) + ' received (' + f.method + ')' })
+    var v = billingView(pol, asOf)
+    if (pol.pendingCancel && v.past <= 0 && !def('D30')) { pol.pendingCancel = null; b.events.push({ d: asOf, what: 'Delinquency resolved: notice of cancellation withdrawn' }) }
+    if (v.past <= 0) b.flags = {}
+    save(); return pay
+  }
+  function reversePayment(pol, id, reason, who, asOf) {
+    var b = pol.billing, p = b.payments.filter(function (x) { return x.id === id })[0]
+    p.status = 'Reversed'; p.reason = reason
+    b.events.push({ d: asOf, what: 'Payment #' + p.id + ' of ' + money(p.amount) + ' reversed (' + reason + ')' })
+    if (!def('D27')) b.invoices.push({ n: b.invoices.length + 1, type: 'Fee', label: 'Returned payment fee', due: asOf, billDate: asOf, premium: 0, fee: 0, amount: 25 })
+    save()
+  }
+  function validateRefund(pol, f, role, asOf) {
+    var e = [], amt = Number(f.amount), v = billingView(pol, asOf)
+    function err(p, m) { e.push({ path: p, msg: m }) }
+    if (role !== 'Billing Clerk') err('amount', 'Only a Billing Clerk can issue refunds.')
+    if (f.amount === '' || isNaN(amt) || !/^\d+(\.\d{1,2})?$/.test(String(f.amount).trim()) || amt <= 0) err('amount', 'Refund Amount must be a dollar amount greater than 0 with at most 2 decimals.')
+    else if (amt > v.credit + 0.001 && !def('D32')) err('amount', 'The refund cannot exceed the credit balance of ' + money(v.credit) + '.')
+    if (!f.method) err('method', 'Refund Method is required.')
+    return e
+  }
+  function issueRefund(pol, f, who, asOf) {
+    var b = pol.billing, r = { id: b.refunds.length + 1, date: asOf, amount: r2(Number(f.amount)), method: f.method, by: who }
+    b.refunds.push(r); b.events.push({ d: asOf, what: 'Refund of ' + money(r.amount) + ' issued by ' + f.method }); save(); return r
+  }
+  function reinstateCheck(pol, asOf) {
+    var e = []
+    if (!(pol.status === 'Canceled' && pol.canceled && pol.canceled.reason === 'Non-payment')) e.push('Only a policy canceled for non-payment can be reinstated.')
+    else {
+      if (daysBetween(pol.canceled.date, asOf) > 30) e.push('The 30 day reinstatement period ended on ' + fmtDate(addDays(pol.canceled.date, 30)) + '.')
+      var v = billingView(pol, asOf)
+      if (v.cancelOwed > 0.004 && !def('D28')) e.push('The cancellation balance of ' + money(v.cancelOwed) + ' must be paid before the policy can be reinstated.')
+    }
+    return e
+  }
+  function reinstate(pol, who, asOf) {
+    pol.lapse = { from: pol.canceled.date, to: asOf }
+    pol.status = 'In Force'; pol.canceled = null; pol.pendingCancel = null; pol.billing.flags = {}
+    pol.history.push({ t: new Date().toISOString(), what: 'Reinstated with lapse ' + fmtDate(pol.lapse.from) + ' to ' + fmtDate(asOf), by: who })
+    pol.billing.events.push({ d: asOf, what: 'Policy reinstated' }); save()
+  }
+  function runBatch(asOf, who) {
+    var out = []
+    db.policies.forEach(function (pol) {
+      if (pol.status !== 'In Force' || !pol.billing) return
+      var b = pol.billing, v = billingView(pol, asOf)
+      var late = v.invoices.filter(function (i) { return i.status === 'Past Due' })[0]
+      if (late) {
+        var dpd = daysBetween(late.due, asOf)
+        if (dpd >= (def('D25') ? 5 : 6) && !b.flags.notice) { b.flags.notice = true; b.events.push({ d: asOf, what: 'Past due notice sent for invoice ' + late.n + ' (' + dpd + ' days past due)' }); out.push(pol.number + ': past due notice sent') }
+        if (dpd >= 11 && !pol.pendingCancel) {
+          var eff = addDays(asOf, 10); if (addDays(late.due, 21) > eff) eff = addDays(late.due, 21)
+          pol.pendingCancel = { notice: asOf, date: eff, invoice: late.n }
+          b.events.push({ d: asOf, what: 'Notice of cancellation sent: cancels ' + fmtDate(eff) + ' unless ' + money(v.past) + ' is paid' }); out.push(pol.number + ': notice of cancellation sent')
+        }
+      }
+      var pc = pol.pendingCancel
+      if (pc && asOf >= (def('D26') ? pc.notice : pc.date)) {
+        var cd = def('D26') ? pc.notice : pc.date
+        var q = cancelQuote(pol, cd, 'Carrier')
+        pol.status = 'Canceled'; pol.canceled = { date: cd, reason: 'Non-payment', source: 'Carrier', refund: q.refund }; pol.pendingCancel = null
+        pol.history.push({ t: new Date().toISOString(), what: 'Canceled for non-payment effective ' + fmtDate(cd), by: who })
+        b.events.push({ d: asOf, what: 'Policy canceled for non-payment effective ' + fmtDate(cd) }); out.push(pol.number + ': canceled for non-payment')
+      }
+    })
+    save(); return out
+  }
+
   return {
+    PLANS: PLANS, METHODS: METHODS, clockOffset: clockOffset, setClock: setClock, billingDate: billingDate, buildBilling: buildBilling, billingView: billingView,
+    validateBillingPayment: validateBillingPayment, addBillingPayment: addBillingPayment, reversePayment: reversePayment, validateRefund: validateRefund, issueRefund: issueRefund, reinstateCheck: reinstateCheck, reinstate: reinstate, runBatch: runBatch,
     CLAIM_LIMIT: CLAIM_LIMIT, RESERVE_LIMIT: RESERVE_LIMIT, LOSS_TYPES: LOSS_TYPES, REASONS: REASONS,
     coverageFor: coverageFor, lossCheck: lossCheck, validateFnol: validateFnol, createClaim: createClaim, exposureTotals: exposureTotals, claimTotals: claimTotals,
     validateReserve: validateReserve, paymentCalc: paymentCalc, validatePayment: validatePayment, paymentRoute: paymentRoute, addPayment: addPayment, decidePayment: decidePayment, closeClaimCheck: closeClaimCheck,

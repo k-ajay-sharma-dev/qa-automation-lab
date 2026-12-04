@@ -13,8 +13,8 @@ const PAGES = [
   ['frames.html', 'Frames', 'An iframe and a nested iframe with a form'],
   ['windows.html', 'Windows', 'New tab and popup window handling'],
   ['dynamic.html', 'Dynamic elements', 'Changing ids, shadow DOM, hover menu, drag and drop'],
-  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy and claims system (Guidewire-style): accounts, quote and bind, underwriting, cancellation, claims, reserves, payments, seeded defects'],
-  ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating and claims rules, test charters for the insurance app'],
+  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy, claims and billing system (Guidewire-style): quote and bind, underwriting, claims, payment plans, delinquency, seeded defects'],
+  ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating, claims and billing rules, test charters for the insurance app'],
 ]
 
 export default function PracticeSitePage() {

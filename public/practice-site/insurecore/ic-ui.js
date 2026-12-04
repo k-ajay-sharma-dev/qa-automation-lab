@@ -13,7 +13,7 @@
   var lab = { open: false, key: false }
   var acctForm = null, searchForm = { first: '', last: '', acct: '', state: '', policy: '', claim: '', cstatus: '' }, searchRes = null
   var cancelForm = null, cancelPreview = null
-  var fnol = null, resForm = null, payForm = null, payPreview = null
+  var fnol = null, resForm = null, payForm = null, payPreview = null, bpay = null, bref = null
 
   var PRODUCERS = ['Northwind Insurance Agency (NW-001)', 'Lakeside Brokers (LB-114)', 'Direct Sales (DS-000)']
   var PRIORS = ['None', 'Safe Harbor Mutual', 'Continental Auto', 'Redwood Casualty', 'Other']
@@ -34,6 +34,8 @@
     if (root === 'fnol') return fnol
     if (root === 'res') return resForm
     if (root === 'pay') return payForm
+    if (root === 'bpay') return bpay
+    if (root === 'bref') return bref
     return {}
   }
   function isErr(root, path) { return !!errPaths[root + ':' + path] }
@@ -80,13 +82,14 @@
 
   function shell(section, inner) {
     var d = IC.enabled().ids.length
-    return '<div class="gw-top"><span class="logo">Insure<b>Core</b> PolicyHub</span><span class="env">TRAINING</span><span class="sp"></span>' +
+    return '<div class="gw-top"><span class="logo">Insure<b>Core</b> PolicyHub</span><span class="env">TRAINING</span>' + (IC.clockOffset() ? '<span class="env" id="TabBar-BillingDate" style="background:#5b21b6">Billing date ' + IC.fmtDate(IC.billingDate()) + '</span>' : '') + '<span class="sp"></span>' +
       '<span class="quick"><input type="text" id="TabBar-PolicyNumberSearchItem" placeholder="Policy # / Claim # search" data-quick="1"><a class="gw-btn sm" data-act="quick-search" id="TabBar-PolicyNumberSearchItem-go">Go</a></span>' +
       '<span class="user" id="TabBar-UserInfo">' + esc(user.name) + ' (' + esc(user.role) + ')<a data-act="logout" id="TabBar-Logout">Log Out</a></span></div>' +
       '<div class="gw-tabs">' + tab('Desktop', '#/desktop', section === 'desktop') +
       tab('Account', '#/search', section === 'account', [['New Account...', '#/account/new'], ['Search Accounts', '#/search']]) +
       tab('Policy', '#/search', section === 'policy', [['Search Policies', '#/search']]) +
       tab('Claim', '#/search', section === 'claim', [['New Claim...', '#/fnol'], ['Search Claims', '#/search']]) +
+      tab('Billing', '#/billing', section === 'billing', [['Billing Accounts', '#/billing']]) +
       tab('Search', '#/search', section === 'search') + tab('Administration', '#/admin', section === 'admin') + '</div>' +
       inner + labHtml() + (modal ? modalHtml() : '')
   }
@@ -100,7 +103,7 @@
   }
   function panel(title, inner, tight, right) { return '<div class="gw-panel"><div class="hd"><span>' + title + '</span>' + (right || '') + '</div><div class="bd' + (tight ? ' tight' : '') + '">' + inner + '</div></div>' }
   function btn(act, label, extra, id) { return '<button type="button" class="gw-btn ' + (extra || '') + '" data-act="' + act + '"' + (id ? ' id="' + id + '"' : '') + '>' + label + '</button>' }
-  function statusPill(s) { var c = /Force|Bound|Issued|Approved/.test(s) ? 'ok' : /Cancel|Withdrawn|Reject/.test(s) ? 'bad' : 'warn'; return '<span class="pill ' + c + '">' + esc(s) + '</span>' }
+  function statusPill(s) { var c = /Force|Bound|Issued|Approved|Paid|Current/.test(s) ? 'ok' : /Cancel|Withdrawn|Reject|Void|Past Due|Reversed|Lapse/.test(s) ? 'bad' : 'warn'; return '<span class="pill ' + c + '">' + esc(s) + '</span>' }
 
   // ---------------- Test Lab (not part of the application under test) ----------------
   function labHtml() {
@@ -109,11 +112,13 @@
     if (!lab.open) return h
     h += '<div class="lab-panel" id="TestLab-panel"><div class="hd"><span>Test Lab</span><a data-act="lab-toggle" style="color:#fff">close</a></div><div class="bd">' +
       '<p>This panel is for testers. It is <b>not</b> part of the application under test.</p>' +
-      '<h4>Test users (password Test@123)</h4><table><tr><td><code>agent1</code></td><td>Producer</td></tr><tr><td><code>uw1</code></td><td>Underwriter</td></tr><tr><td><code>admin1</code></td><td>Administrator</td></tr><tr><td><code>adj1</code></td><td>Adjuster (pays up to $5,000)</td></tr><tr><td><code>sup1</code></td><td>Claims Supervisor (up to $25,000)</td></tr><tr><td><code>locked1</code></td><td>locked</td></tr></table>' +
+      '<h4>Test users (password Test@123)</h4><table><tr><td><code>agent1</code></td><td>Producer</td></tr><tr><td><code>uw1</code></td><td>Underwriter</td></tr><tr><td><code>admin1</code></td><td>Administrator</td></tr><tr><td><code>adj1</code></td><td>Adjuster (pays up to $5,000)</td></tr><tr><td><code>sup1</code></td><td>Claims Supervisor (up to $25,000)</td></tr><tr><td><code>bill1</code></td><td>Billing Clerk</td></tr><tr><td><code>locked1</code></td><td>locked</td></tr></table>' +
       '<h4>Documents</h4><a href="requirements.html" target="_blank">Business requirements and rating rules</a>' +
       '<h4>Data</h4>' + btn('lab-reset', 'Reset all data', 'sm') +
+      '<h4>Billing date (simulated)</h4><p style="margin:0 0 4px">Billing date: <b id="TestLab-billingDate">' + IC.fmtDate(IC.billingDate()) + '</b> (today ' + (IC.clockOffset() >= 0 ? '+' : '') + IC.clockOffset() + ' days)</p>' +
+      btn('lab-clock', '+1 day', 'sm', 'TestLab-clock1').replace('data-act', 'data-n="1" data-act') + btn('lab-clock', '+7 days', 'sm', 'TestLab-clock7').replace('data-act', 'data-n="7" data-act') + btn('lab-clock', '+30 days', 'sm', 'TestLab-clock30').replace('data-act', 'data-n="30" data-act') + btn('lab-clock', 'Reset', 'sm', 'TestLab-clock0').replace('data-act', 'data-n="0" data-act') + '<br>' + btn('lab-batch', 'Run billing batch now', 'sm', 'TestLab-batch') +
       '<h4>Defect mode</h4><p style="margin:0 0 4px">Status: <b>' + (cfg.mode === 'off' ? 'Off - app behaves correctly' : cfg.mode === 'mystery' ? n + ' hidden defects active' : n + ' defects active') + '</b></p>' +
-      btn('lab-off', 'Defects off', 'sm', 'TestLab-off') + btn('lab-mystery', 'Mystery: policy (5 hidden)', 'sm', 'TestLab-mystery') + btn('lab-mystery-claims', 'Mystery: claims (5 hidden)', 'sm', 'TestLab-mysteryClaims') + btn('lab-all', 'Enable all ' + IC.DEFECTS.length, 'sm', 'TestLab-all') +
+      btn('lab-off', 'Defects off', 'sm', 'TestLab-off') + btn('lab-mystery', 'Mystery: policy (5 hidden)', 'sm', 'TestLab-mystery') + btn('lab-mystery-billing', 'Mystery: billing (5 hidden)', 'sm', 'TestLab-mysteryBilling') + btn('lab-mystery-claims', 'Mystery: claims (5 hidden)', 'sm', 'TestLab-mysteryClaims') + btn('lab-all', 'Enable all ' + IC.DEFECTS.length, 'sm', 'TestLab-all') +
       '<h4>Answer key</h4>' + btn('lab-key', lab.key ? 'Hide answer key' : 'Reveal answer key (spoilers)', 'sm', 'TestLab-key')
     if (lab.key) {
       h += '<table class="lab-key">' + IC.DEFECTS.map(function (d) {
@@ -146,7 +151,7 @@
         var a = find(db.accounts, s.acct)
         return '<tr><td><a data-nav="#/submission/' + s.id + '/' + s.maxStep + '">SUB-' + s.id + '</a></td><td><a data-nav="#/account/' + a.id + '">' + esc(IC.acctName(a)) + '</a></td><td>' + esc(s.data.product) + '</td><td>' + statusPill(s.status) + '</td><td>' + IC.STEPS[Math.min(s.maxStep, 8)] + '</td></tr>'
       }).join('') + '</tbody></table>' : '<div class="empty">You have no open submissions. Use Account &gt; New Account to start.</div>', true)
-    inner += claimsDesktop()
+    inner += claimsDesktop() + billingDesktop()
     inner += panel('Recent Policies', policyTable(db.policies.slice().reverse().slice(0, 6)), true)
     return page('desktop', 'Desktop', 'Welcome, ' + esc(user.name), sideLinks('Desktop', [['My Desktop', '#/desktop'], ['New Account', '#/account/new'], ['Search', '#/search']], '#/desktop'), '', inner)
   }
@@ -299,7 +304,7 @@
       case 2: {
         var I = 'SubmissionWizard-PolicyInfoScreen-PolicyInfoDV'
         return panel('Policy Information', '<div class="gw-cols"><div>' + fld('sub', 'Effective Date', 'info.eff', I, { req: 1, ph: 'MM/DD/YYYY' }) + fld('sub', 'Term', 'info.term', I, { type: 'select', options: ['6 Months', '12 Months'], req: 1 }) +
-          fld('sub', 'Base State', 'info.state', I, { type: 'select', options: STATE_LIST, req: 1, refresh: true }) + '</div><div>' +
+          fld('sub', 'Base State', 'info.state', I, { type: 'select', options: STATE_LIST, req: 1, refresh: true }) + fld('sub', 'Payment Plan', 'info.plan', I, { type: 'select', options: IC.PLANS, req: 1 }) + '</div><div>' +
           fld('sub', 'Prior Insurer', 'info.priorInsurer', I, { type: 'select', options: PRIORS, refresh: true }) +
           (d.info.priorInsurer && d.info.priorInsurer !== 'None' ? fld('sub', 'Years with Prior Insurer', 'info.priorYears', I, { req: 1 }) : '') + '</div></div>') +
           panel('Named Insured', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Address</dt><dd>' + esc(curAcct.addr) + ', ' + esc(curAcct.city) + ', ' + curAcct.state + ' ' + curAcct.zip + '</dd></dl>')
@@ -373,6 +378,7 @@
     return panel('Policy Review', '<dl class="kv"><dt>Account</dt><dd>' + esc(IC.acctName(curAcct)) + '</dd><dt>Product</dt><dd>' + esc(d.product) + '</dd><dt>Producer</dt><dd>' + esc(d.producer) + '</dd><dt>Effective</dt><dd id="PolicyReview-Effective">' + esc(d.info.eff) + '</dd><dt>Term</dt><dd>' + esc(d.info.term) + '</dd><dt>Base state</dt><dd>' + d.info.state + '</dd>' +
       '<dt>Drivers</dt><dd>' + d.drivers.map(function (x) { return esc(x.first + ' ' + x.last) }).join(', ') + '</dd><dt>Vehicles</dt><dd>' + d.vehicles.map(function (x) { return esc(x.year + ' ' + x.make + ' ' + x.model) }).join(', ') + '</dd>' +
       '<dt>Liability</dt><dd>' + d.cov.liab + '</dd><dt>Collision / Comp</dt><dd>' + d.cov.coll + ' / ' + d.cov.comp + '</dd><dt>Total Cost</dt><dd id="PolicyReview-TotalCost" style="font-size:14px">' + IC.money(total) + '</dd></dl>') +
+      panel('Payment Schedule (' + esc(d.info.plan || 'Monthly') + ')', billingPreview(sub), true) +
       (issues.length ? '<div class="gw-valres warn"><div class="hd">Binding is blocked</div><ul>' + issues.map(function (i) { return '<li>' + esc(i.msg) + (i.requested ? ' (approval requested)' : '') + '</li>' }).join('') + '</ul></div>' : '')
   }
 
@@ -437,7 +443,7 @@
     inner += panel('Drivers', '<table class="gw-lv"><thead><tr><th>Name</th><th>Date of Birth</th><th>License</th><th>Accidents</th></tr></thead><tbody>' + d.drivers.map(function (x) { return '<tr><td>' + esc(x.first + ' ' + x.last) + '</td><td>' + esc(x.dob) + '</td><td>' + esc(x.lic) + '</td><td>' + esc(x.accidents) + '</td></tr>' }).join('') + '</tbody></table>', true)
     inner += panel('Vehicles', '<table class="gw-lv"><thead><tr><th>Vehicle</th><th>VIN</th><th>Usage</th><th class="num">Cost new</th></tr></thead><tbody>' + d.vehicles.map(function (x) { return '<tr><td>' + esc(x.year + ' ' + x.make + ' ' + x.model) + '</td><td>' + esc(x.vin) + '</td><td>' + esc(x.usage) + '</td><td class="num">' + IC.money(x.cost) + '</td></tr>' }).join('') + '</tbody></table>', true)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, inner)
+    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + inner)
   }
 
   function viewCancel(id) {
@@ -607,11 +613,86 @@
     return page('claim', 'New Payment - Exposure ' + e.n, c.number, claimSide(''), btn('pay-preview', 'Preview', '', 'NewPayment-Preview') + btn('pay-submit', 'Submit', 'primary', 'NewPayment-Submit') + btn('pay-cancel', 'Cancel', '', 'NewPayment-Cancel'), inner)
   }
 
+  // ---------------- billing ----------------
+  function isBillingUser() { return user.role === 'Billing Clerk' }
+  function billSide(id) { return sideLinks('Billing', [['Billing Accounts', '#/billing']].concat(id ? [['This account', '#/billing/' + id], ['Make Payment', '#/billing/' + id + '/pay'], ['Issue Refund', '#/billing/' + id + '/refund']] : []), '') }
+  function billingPreview(sub) {
+    var q = sub.quote
+    if (!q) return '<div class="empty">No quote.</div>'
+    var eff = IC.parseDate(sub.data.info.eff)
+    var b = IC.buildBilling({ term: sub.data.info.term, eff: eff, premium: q.total, premiumBeforeFees: q.premium }, sub.data.info.plan || 'Monthly', IC.today())
+    return '<table class="gw-lv" id="PolicyReview-ScheduleLV"><thead><tr><th>#</th><th>Description</th><th>Due</th><th class="num">Premium</th><th class="num">Fee</th><th class="num">Amount</th></tr></thead><tbody>' + b.invoices.map(function (i) {
+      return '<tr><td>' + i.n + '</td><td>' + i.label + '</td><td>' + IC.fmtDate(i.due) + '</td><td class="num">' + IC.money(i.premium) + '</td><td class="num">' + IC.money(i.fee) + '</td><td class="num">' + IC.money(i.amount) + '</td></tr>'
+    }).join('') + '</tbody></table>' + (b.discount ? '<p class="muted" style="margin:6px 10px">Pay in full discount applied: ' + IC.money(b.discount) + '</p>' : '')
+  }
+  function billingDesktop() {
+    if (!isBillingUser()) return ''
+    var asOf = IC.billingDate(), rows = []
+    db.policies.forEach(function (p) { var v = IC.billingView(p, asOf); if (v.state === 'Past Due' || v.state === 'Pending Cancellation') rows.push({ p: p, v: v }) })
+    return panel('Delinquent Accounts (' + rows.length + ')', rows.length ? '<table class="gw-lv" id="DesktopDelinquent"><thead><tr><th>Policy</th><th>State</th><th class="num">Past due</th></tr></thead><tbody>' + rows.map(function (x) {
+      return '<tr><td><a data-nav="#/billing/' + x.p.id + '">' + x.p.number + '</a></td><td>' + statusPill(x.v.state) + '</td><td class="num">' + IC.money(x.v.past) + '</td></tr>'
+    }).join('') + '</tbody></table>' : '<div class="empty">No delinquent accounts.</div>', true)
+  }
+  function viewBillingList() {
+    var asOf = IC.billingDate()
+    var rows = db.policies.map(function (p) {
+      var v = IC.billingView(p, asOf), a = find(db.accounts, p.acct)
+      return '<tr><td><a id="BillingAccountsLV-' + p.id + '-Policy" data-nav="#/billing/' + p.id + '">' + p.number + '</a></td><td>' + esc(IC.acctName(a)) + '</td><td>' + p.billing.plan + '</td><td>' + statusPill(v.state) + '</td><td class="num">' + IC.money(v.due) + '</td><td class="num">' + IC.money(v.past) + '</td><td class="num">' + IC.money(v.credit) + '</td></tr>'
+    }).join('')
+    return page('billing', 'Billing Accounts', 'Billing date ' + IC.fmtDate(asOf), billSide(0), '', panel('Accounts', '<table class="gw-lv" id="BillingAccountsLV"><thead><tr><th>Policy</th><th>Insured</th><th>Plan</th><th>State</th><th class="num">Balance due</th><th class="num">Past due</th><th class="num">Credit</th></tr></thead><tbody>' + rows + '</tbody></table>', true))
+  }
+  function viewBilling(id) {
+    var p = find(db.policies, id)
+    if (!p) return notFound('Billing account')
+    var asOf = IC.billingDate(), v = IC.billingView(p, asOf), b = p.billing, a = find(db.accounts, p.acct), clerk = isBillingUser()
+    var canReinstate = p.status === 'Canceled' && p.canceled && p.canceled.reason === 'Non-payment'
+    var tb = '<span class="gw-menu' + (openMenu === 'bill' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-bill" id="BillingAccount-Actions">Actions &#9662;</button><div class="items" id="BillingAccount-Actions-menu">' +
+      (clerk ? '<a data-nav="#/billing/' + p.id + '/pay" id="BillingAccount-Actions-Pay">Make Payment</a><a data-nav="#/billing/' + p.id + '/refund" id="BillingAccount-Actions-Refund">Issue Refund</a>' : '<a class="off">Make Payment</a><a class="off">Issue Refund</a>') +
+      (canReinstate ? (clerk ? '<a data-act="bill-reinstate" id="BillingAccount-Actions-Reinstate">Reinstate Policy</a>' : '<a class="off">Reinstate Policy</a>') : '') + '</div></span>'
+    var inner = ''
+    if (!clerk) inner += '<div class="gw-valres warn"><div class="hd">Read only</div><ul><li>Your role (' + esc(user.role) + ') can view billing but not change it.</li></ul></div>'
+    if (p.pendingCancel) inner += '<div class="gw-valres warn" id="BillingAccount-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>Notice sent ' + IC.fmtDate(p.pendingCancel.notice) + '. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless ' + IC.money(v.past) + ' is paid.</li></ul></div>'
+    inner += panel('Account Summary', '<div class="gw-cols"><dl class="kv"><dt>Policy</dt><dd><a data-nav="#/policy/' + p.id + '">' + p.number + '</a> ' + statusPill(p.status) + '</dd><dt>Insured</dt><dd>' + esc(IC.acctName(a)) + '</dd><dt>Payment plan</dt><dd id="BillingAccount-Plan">' + b.plan + '</dd><dt>Account state</dt><dd id="BillingAccount-State">' + statusPill(v.state) + '</dd><dt>Billing date</dt><dd>' + IC.fmtDate(asOf) + '</dd></dl>' +
+      '<dl class="kv"><dt>Total charges</dt><dd id="BillingAccount-Total">' + IC.money(v.total) + '</dd><dt>Total paid</dt><dd id="BillingAccount-Paid">' + IC.money(v.paid) + '</dd><dt>Balance due</dt><dd id="BillingAccount-Due">' + IC.money(v.due) + '</dd><dt>Past due</dt><dd id="BillingAccount-PastDue">' + IC.money(v.past) + '</dd><dt>Credit balance</dt><dd id="BillingAccount-Credit">' + IC.money(v.credit) + '</dd>' +
+      (v.nextDue ? '<dt>Next invoice</dt><dd>#' + v.nextDue.n + ' due ' + IC.fmtDate(v.nextDue.due) + ' ' + IC.money(v.nextDue.remaining) + '</dd>' : '') + '</dl></div>')
+    inner += panel('Invoices', '<table class="gw-lv" id="BillingAccount-InvoicesLV"><thead><tr><th>#</th><th>Description</th><th>Bill date</th><th>Due</th><th class="num">Amount</th><th class="num">Applied</th><th class="num">Remaining</th><th>Status</th></tr></thead><tbody>' + v.invoices.map(function (i, k) {
+      return '<tr id="BillingAccount-InvoicesLV-' + k + '"><td>' + i.n + '</td><td>' + i.label + (i.fee ? ' <span class="muted">(fee ' + IC.money(i.fee) + ')</span>' : '') + '</td><td>' + IC.fmtDate(i.billDate) + '</td><td>' + IC.fmtDate(i.due) + '</td><td class="num">' + IC.money(i.amount) + '</td><td class="num">' + IC.money(i.applied) + '</td><td class="num">' + IC.money(i.remaining) + '</td><td>' + statusPill(i.status) + '</td></tr>'
+    }).join('') + '</tbody></table>', true)
+    inner += panel('Payments (' + b.payments.length + ')', b.payments.length ? '<table class="gw-lv" id="BillingAccount-PaymentsLV"><thead><tr><th>#</th><th>Received</th><th>Method</th><th>Reference</th><th class="num">Amount</th><th>Status</th><th>By</th><th></th></tr></thead><tbody>' + b.payments.map(function (x, k) {
+      return '<tr><td>' + x.id + '</td><td>' + IC.fmtDate(x.date) + '</td><td>' + x.method + '</td><td>' + esc(x.ref) + '</td><td class="num">' + IC.money(x.amount) + '</td><td>' + statusPill(x.status) + (x.reason ? ' <span class="muted">' + esc(x.reason) + '</span>' : '') + '</td><td>' + esc(x.by) + '</td><td>' + (clerk && x.status === 'Applied' ? btn('bill-reverse', 'Reverse', 'sm', 'BillingAccount-PaymentsLV-' + k + '-Reverse').replace('data-act', 'data-id="' + x.id + '" data-act') : '') + '</td></tr>'
+    }).join('') + '</tbody></table>' : '<div class="empty">No payments received.</div>', true)
+    if (b.refunds.length) inner += panel('Refunds', '<table class="gw-lv"><thead><tr><th>#</th><th>Date</th><th>Method</th><th class="num">Amount</th><th>By</th></tr></thead><tbody>' + b.refunds.map(function (r) { return '<tr><td>' + r.id + '</td><td>' + IC.fmtDate(r.date) + '</td><td>' + r.method + '</td><td class="num">' + IC.money(r.amount) + '</td><td>' + esc(r.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    inner += panel('Account History', '<table class="gw-lv" id="BillingAccount-EventsLV"><tbody>' + b.events.slice().reverse().map(function (e) { return '<tr><td style="width:90px">' + IC.fmtDate(e.d) + '</td><td>' + esc(e.what) + '</td></tr>' }).join('') + '</tbody></table>', true)
+    return page('billing', 'Billing - ' + p.number, esc(IC.acctName(a)) + ' | Billing date ' + IC.fmtDate(asOf), billSide(p.id), tb, inner)
+  }
+  function viewBillPay(id) {
+    var p = find(db.policies, id)
+    if (!p) return notFound('Billing account')
+    if (!isBillingUser()) return page('billing', 'Make Payment', '', billSide(0), '', '<div class="gw-valres"><div class="hd">Access denied</div><ul><li>Only a Billing Clerk can record payments. Your role: ' + esc(user.role) + '.</li></ul></div>')
+    var asOf = IC.billingDate(), v = IC.billingView(p, asOf)
+    if (!bpay) bpay = { amount: v.due > 0 ? v.due.toFixed(2) : '', method: '', ref: '', date: IC.fmtDate(asOf) }
+    var P = 'MakePayment-MakePaymentScreen-MakePaymentDV'
+    return page('billing', 'Make Payment - ' + p.number, '', billSide(p.id), btn('bill-pay-submit', 'Submit', 'primary', 'MakePayment-Submit') + btn('bill-cancel', 'Cancel', '', 'MakePayment-Cancel'),
+      panel('Account', '<dl class="kv"><dt>Balance due</dt><dd id="MakePayment-Due">' + IC.money(v.due) + '</dd><dt>Past due</dt><dd>' + IC.money(v.past) + '</dd><dt>Credit balance</dt><dd>' + IC.money(v.credit) + '</dd></dl>') +
+      panel('Payment', fld('bpay', 'Amount ($)', 'amount', P, { req: 1 }) + fld('bpay', 'Payment Method', 'method', P, { req: 1, type: 'select', options: IC.METHODS }) + fld('bpay', 'Reference', 'ref', P, { ph: 'check # / last 4 / ACH confirmation' }) + fld('bpay', 'Date Received', 'date', P, { req: 1, ph: 'MM/DD/YYYY' }) +
+        '<p class="muted" style="margin-left:190px">Payments are applied to the oldest open invoice first. An amount above the balance due becomes a credit.</p>'))
+  }
+  function viewBillRefund(id) {
+    var p = find(db.policies, id)
+    if (!p) return notFound('Billing account')
+    if (!isBillingUser()) return page('billing', 'Issue Refund', '', billSide(0), '', '<div class="gw-valres"><div class="hd">Access denied</div><ul><li>Only a Billing Clerk can issue refunds. Your role: ' + esc(user.role) + '.</li></ul></div>')
+    var v = IC.billingView(p, IC.billingDate())
+    if (!bref) bref = { amount: v.credit > 0 ? v.credit.toFixed(2) : '', method: '' }
+    var P = 'IssueRefund-IssueRefundScreen-IssueRefundDV'
+    return page('billing', 'Issue Refund - ' + p.number, '', billSide(p.id), btn('bill-refund-submit', 'Submit', 'primary', 'IssueRefund-Submit') + btn('bill-cancel', 'Cancel', '', 'IssueRefund-Cancel'),
+      panel('Account', '<dl class="kv"><dt>Credit balance</dt><dd id="IssueRefund-Credit">' + IC.money(v.credit) + '</dd></dl>') + panel('Refund', fld('bref', 'Refund Amount ($)', 'amount', P, { req: 1 }) + fld('bref', 'Refund Method', 'method', P, { req: 1, type: 'select', options: ['Check', 'ACH'] })))
+  }
+
   // ---------------- administration ----------------
   function viewAdmin() {
     var side = sideLinks('Administration', [['Users', '#/admin']], '#/admin')
     if (user.role !== 'Administrator') return page('admin', 'Administration', '', side, '', '<div class="gw-valres"><div class="hd">Access denied</div><ul><li>You do not have permission to view this page. Required role: Administrator.</li></ul></div>')
-    return page('admin', 'Users', '', side, '', panel('Users', '<table class="gw-lv" id="AdminUsersLV"><thead><tr><th>User Name</th><th>Name</th><th>Role</th><th>Status</th></tr></thead><tbody>' + Object.keys(IC.USERS).map(function (k) {
+    return page('admin', 'Users', '', side, '', panel('Batch Processes', '<p>Billing date: <b>' + IC.fmtDate(IC.billingDate()) + '</b></p>' + btn('run-batch', 'Run Billing Batch', 'primary', 'Admin-RunBillingBatch') + '<p class="muted">Sends past-due notices, notices of cancellation and cancels policies for non-payment.</p>') + panel('Users', '<table class="gw-lv" id="AdminUsersLV"><thead><tr><th>User Name</th><th>Name</th><th>Role</th><th>Status</th></tr></thead><tbody>' + Object.keys(IC.USERS).map(function (k) {
       var u = IC.USERS[k]
       return '<tr><td>' + k + '</td><td>' + esc(u.name) + '</td><td>' + u.role + '</td><td>' + (u.locked ? '<span class="pill bad">Locked</span>' : '<span class="pill ok">Active</span>') + '</td></tr>'
     }).join('') + '</tbody></table>', true))
@@ -628,6 +709,7 @@
       else if (h[0] === 'account') out = h[1] === 'new' ? viewNewAccount() : viewAccount(h[1])
       else if (h[0] === 'submission') out = viewSubmission(h[1], h[2])
       else if (h[0] === 'policy') out = h[2] === 'cancel' ? viewCancel(h[1]) : viewPolicy(h[1])
+      else if (h[0] === 'billing') out = h[1] ? (h[2] === 'pay' ? viewBillPay(h[1]) : h[2] === 'refund' ? viewBillRefund(h[1]) : viewBilling(h[1])) : viewBillingList()
       else if (h[0] === 'fnol') out = viewFnol()
       else if (h[0] === 'claim') out = h[2] === 'reserve' ? viewReserve(h[1], h[3]) : h[2] === 'payment' ? viewPayment(h[1], h[3]) : viewClaim(h[1])
       else if (h[0] === 'admin') out = viewAdmin()
@@ -645,7 +727,7 @@
     keepFlash = false; openMenu = ''
     if (!/^#\/account\/new/.test(location.hash)) acctForm = null
     if (!/^#\/fnol/.test(location.hash)) fnol = null
-    resForm = null; payForm = null; payPreview = null
+    resForm = null; payForm = null; payPreview = null; bpay = null; bref = null
     if (!/\/cancel$/.test(location.hash)) { cancelForm = null; cancelPreview = null }
     window.scrollTo(0, 0); render()
   })
@@ -688,7 +770,11 @@
       case 'lab-toggle': lab.open = !lab.open; render(); return
       case 'lab-key': lab.key = !lab.key; render(); return
       case 'lab-off': IC.setDefects({ mode: 'off', ids: [] }); render(); return
-      case 'lab-mystery': IC.setDefects({ mode: 'mystery', ids: IC.mysteryPick(5) }); lab.key = false; render(); return
+      case 'lab-mystery': IC.setDefects({ mode: 'mystery', ids: IC.mysteryPick(5, 'Policy') }); lab.key = false; render(); return
+      case 'lab-mystery-billing': IC.setDefects({ mode: 'mystery', ids: IC.mysteryPick(5, 'Billing') }); lab.key = false; render(); return
+      case 'lab-clock': IC.setClock(el.getAttribute('data-n') === '0' ? 0 : IC.clockOffset() + parseInt(el.getAttribute('data-n'), 10)); render(); return
+      case 'lab-batch': case 'run-batch':
+        var bo = IC.runBatch(IC.billingDate(), user.name); say(bo.length ? 'info' : 'warn', bo.length ? ['Billing batch run for ' + IC.fmtDate(IC.billingDate()) + ':'].concat(bo) : ['Billing batch run for ' + IC.fmtDate(IC.billingDate()) + ': nothing to do.']); render(); return
       case 'lab-mystery-claims': IC.setDefects({ mode: 'mystery', ids: IC.mysteryPick(5, 'Claims') }); lab.key = false; render(); return
       case 'lab-all': IC.setDefects({ mode: 'all', ids: IC.DEFECTS.map(function (d) { return d.id }) }); render(); return
       case 'lab-reset': modal = { title: 'Reset all data', body: 'All accounts, submissions and policies you created will be deleted and the sample data restored. Continue?', okLabel: 'Reset', onOk: function () { db = IC.reset(); location.hash = '#/desktop'; flash = null } }; render(); return
@@ -724,6 +810,28 @@
       case 'bind-issue': openMenu = ''; modal = { title: 'Issue Policy', body: 'Bind and issue this policy now? The policy goes In Force immediately.', okLabel: 'Issue', onOk: function () { doBind(true) } }; render(); return
       case 'issue-pol':
         openMenu = ''; var ip = find(db.policies, location.hash.split('/')[2]); ip.status = 'In Force'; ip.history.push({ t: new Date().toISOString(), what: 'Policy issued', by: user.name }); IC.save(); say('info', ['Policy ' + ip.number + ' is now In Force.']); render(); return
+      case 'menu-bill': openMenu = openMenu === 'bill' ? '' : 'bill'; render(); return
+      case 'bill-cancel': go('#/billing/' + location.hash.split('/')[2]); return
+      case 'bill-pay-submit':
+        var bp = find(db.policies, location.hash.split('/')[2]), be = IC.validateBillingPayment(bp, bpay, user.role, IC.billingDate())
+        if (be.length) { markErrors('bpay', be); say('err', be.map(function (x) { return x.msg })); render(); return }
+        var bpay1 = IC.addBillingPayment(bp, bpay, user.name, IC.billingDate()), bv = IC.billingView(bp, IC.billingDate())
+        say('info', ['Payment #' + bpay1.id + ' of ' + IC.money(bpay1.amount) + ' was received.' + (bv.credit > 0 ? ' Credit balance: ' + IC.money(bv.credit) + '.' : '')]); go('#/billing/' + bp.id); return
+      case 'bill-refund-submit':
+        var rp = find(db.policies, location.hash.split('/')[2]), re = IC.validateRefund(rp, bref, user.role, IC.billingDate())
+        if (re.length) { markErrors('bref', re); say('err', re.map(function (x) { return x.msg })); render(); return }
+        var rr = IC.issueRefund(rp, bref, user.name, IC.billingDate()); say('info', ['A refund of ' + IC.money(rr.amount) + ' was issued by ' + rr.method + '.']); go('#/billing/' + rp.id); return
+      case 'bill-reverse':
+        var vp = find(db.policies, location.hash.split('/')[2]), vid = +el.getAttribute('data-id')
+        modal = { title: 'Reverse Payment', body: 'Reverse payment #' + vid + '? The invoices it paid become open again.<br><br><label>Reason <select id="ReversePayment-Reason"><option>Insufficient funds (NSF)</option><option>Stopped payment</option><option>Entered in error</option></select></label>', okLabel: 'Reverse', onOk: function () {
+          IC.reversePayment(vp, vid, document.getElementById('ReversePayment-Reason') ? document.getElementById('ReversePayment-Reason').value : 'Reversed', user.name, IC.billingDate()); say('info', ['Payment #' + vid + ' was reversed.']) } }
+        render(); return
+      case 'bill-reinstate':
+        openMenu = ''
+        var rip = find(db.policies, location.hash.split('/')[2]), rie = IC.reinstateCheck(rip, IC.billingDate())
+        if (rie.length) { say('err', ['The policy cannot be reinstated:'].concat(rie)); render(); return }
+        modal = { title: 'Reinstate Policy', body: 'Reinstate policy ' + rip.number + '? Coverage lapses from ' + IC.fmtDate(rip.canceled.date) + ' to ' + IC.fmtDate(IC.billingDate()) + '.', okLabel: 'Reinstate', onOk: function () { IC.reinstate(rip, user.name, IC.billingDate()); say('info', ['Policy ' + rip.number + ' was reinstated. It is In Force again.']) } }
+        render(); return
       case 'search-claims': runClaimSearch(); render(); return
       case 'fnol-find':
         var fn = (fnol.policyNo || '').trim().toUpperCase(), fp = db.policies.filter(function (x) { return x.number === fn })[0]
