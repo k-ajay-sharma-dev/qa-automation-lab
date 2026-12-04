@@ -13,7 +13,7 @@ const PAGES = [
   ['frames.html', 'Frames', 'An iframe and a nested iframe with a form'],
   ['windows.html', 'Windows', 'New tab and popup window handling'],
   ['dynamic.html', 'Dynamic elements', 'Changing ids, shadow DOM, hover menu, drag and drop'],
-  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy, claims and billing system (Guidewire-style): quote and bind, underwriting, claims, payment plans, delinquency, seeded defects'],
+  ['insurecore/index.html', 'InsureCore PolicyHub', 'Insurance policy, claims and billing system (Guidewire-style): quote and bind, underwriting, claims, payment plans, delinquency, seeded defects, and guided lab tickets with sub-tasks in a right-hand panel'],
   ['insurecore/requirements.html', 'InsureCore requirements', 'Business requirements, rating, claims and billing rules, test charters for the insurance app'],
   ['insurecore/walkthrough.html', 'InsureCore manual walkthrough', 'Step-by-step manual test script with expected results: accounts, quote and bind, change, renewal, claims, billing, time travel'],
 ]

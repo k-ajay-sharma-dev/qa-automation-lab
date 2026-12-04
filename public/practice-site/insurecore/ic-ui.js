@@ -880,6 +880,7 @@
     }
     $app.innerHTML = out
     window.scrollTo(0, y)
+    if (window.ICLab) window.ICLab.refresh()
   }
 
   window.addEventListener('hashchange', function () {

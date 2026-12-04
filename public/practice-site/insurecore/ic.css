@@ -165,3 +165,31 @@ a.gw-btn.disabled { opacity: .45; cursor: not-allowed; pointer-events: none; }
 .ws-body { max-height: 230px; overflow: auto; padding: 4px 8px 8px; }
 .ws-body .empty { padding: 6px; }
 .gw-main { padding-bottom: 70px; }
+
+/* ---------- Insurance Lab guide (docked on the right, not part of the application under test) ---------- */
+body.lab-on { padding-right: 350px; }
+body.lab-on .lab-fab, body.lab-on .lab-panel { right: 364px; }
+body.lab-on .ws-dock { right: 350px; }
+#lab-guide { position: fixed; top: 0; right: 0; bottom: 0; width: 350px; z-index: 95; background: #fff; border-left: 3px solid #1f4f7b; box-shadow: -4px 0 14px rgba(0,0,0,.2); font-size: 12px; display: flex; flex-direction: column; }
+#lab-guide.min { width: auto; bottom: auto; top: 50%; border: 0; background: none; box-shadow: none; }
+#lab-guide .lg-tab { background: #1f4f7b; color: #fff; border: 0; padding: 10px 8px; font-weight: 700; cursor: pointer; writing-mode: vertical-rl; border-radius: 6px 0 0 6px; }
+.lg-head { background: #1f4f7b; color: #fff; padding: 8px 12px; display: flex; gap: 12px; align-items: center; }
+.lg-head .sp { flex: 1; } .lg-head a { color: #fff; cursor: pointer; text-decoration: underline; }
+.lg-body { overflow: auto; padding: 10px 12px 30px; flex: 1; }
+.lg-body h3 { margin: 6px 0; font-size: 14px; } .lg-body h4 { margin: 12px 0 4px; color: #1f4f7b; }
+.lg-dim { color: #5b6b7b; margin: 4px 0; }
+.lg-key { font-weight: 700; color: #1f4f7b; }
+.lg-pill { background: #e3e8ee; border-radius: 9px; padding: 0 8px; font-size: 11px; } .lg-pill.ok { background: #d8f0e0; color: #1d5f3a; } .lg-pill.wip { background: #fdf0d0; color: #7a5200; }
+.lg-card { border: 1px solid #c3ccd6; border-radius: 4px; padding: 8px 10px; margin: 6px 0; }
+.lg-ticket { border: 1px solid #c3ccd6; background: #f6f9fc; padding: 8px 10px; border-radius: 4px; }
+.lg-bar { height: 6px; background: #dde4ec; border-radius: 3px; margin: 8px 0 2px; } .lg-bar i { display: block; height: 100%; background: #2a8a4f; border-radius: 3px; }
+.lg-note { background: #fffaf0; border: 1px solid #e0c27a; padding: 6px 8px; margin: 6px 0; }
+.lg-solved { background: #e8f6ec; border: 1px solid #8cc9a1; padding: 6px 10px; margin: 8px 0; }
+.lg-steps { list-style: none; margin: 10px 0 0; padding: 0; } .lg-steps li { border-bottom: 1px solid #e3e8ee; }
+.lg-steps li > button { display: flex; gap: 8px; width: 100%; text-align: left; background: none; border: 0; padding: 7px 2px; cursor: pointer; font: inherit; align-items: flex-start; }
+.lg-steps li > button i { flex: none; width: 20px; height: 20px; border-radius: 50%; background: #dde4ec; text-align: center; line-height: 20px; font-style: normal; font-size: 11px; }
+.lg-steps li.done > button i { background: #2a8a4f; color: #fff; } .lg-steps li.on > button { font-weight: 700; } .lg-steps li.on > button i { background: #1f4f7b; color: #fff; } .lg-steps li.later > button { color: #6b7886; }
+.lg-step { padding: 2px 4px 10px 30px; } .lg-step p { margin: 4px 0; }
+.lg-opt { display: block; padding: 3px 6px; border: 1px solid #d3dbe4; border-radius: 3px; margin: 3px 0; cursor: pointer; } .lg-opt.right { background: #e3f4e8; border-color: #8cc9a1; } .lg-opt.wrong { background: #fbe9e9; border-color: #e3a3a3; }
+.lg-good { color: #1d5f3a; } .lg-bad { color: #8a1f1f; }
+.lg-step code, .lg-ticket code, .lg-card code { background: #eef2f6; padding: 0 3px; }
