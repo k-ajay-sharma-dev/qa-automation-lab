@@ -11,7 +11,7 @@
   <h1>Lines of business for testers</h1>
   <p><a href="guides.html">All guides</a> &nbsp;|&nbsp; <a href="guide-policycenter.html">Policy guide</a> &nbsp;|&nbsp; <a href="guide-claimcenter.html">Claims guide</a> &nbsp;|&nbsp; <a href="guide-billingcenter.html">Billing guide</a> &nbsp;|&nbsp; <a href="index.html">Open the application</a></p>
   <p>A <b>line of business</b> (LOB) is a kind of insurance sold as one product. The policy, claims and billing systems are the same for every line; what changes is <b>what is insured</b> (the risk object), <b>what the customer is asked</b>, <b>how the price is made</b>, <b>which rules stop a risk</b> and <b>which losses are paid</b>. A tester who knows these five things can learn any line in a day.</p>
-  <p>The status column says what you can practise in InsureCore now. <b>Implemented</b> means a full path in the application: quote, bind, change, cancel, bill and claim. <b>Concept</b> means the line is explained here, with test ideas, but cannot be sold in the application yet.</p>
+  <p>The status column says what you can practise in InsureCore now. <b>Implemented</b> means a full path in the application: quote, bind, change, cancel, bill and claim. <b>Concept</b> means the line is explained here, with test ideas, but cannot be sold in the application yet. Homeowners, Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners and Personal Umbrella are all Implemented and are chosen on the Offerings step.</p>
 
   <h2>1. At a glance</h2>
   <table>
@@ -19,12 +19,12 @@
     <tr><td><b>Personal Auto</b></td><td>Private cars and their drivers</td><td>Driver, vehicle</td><td>State, driver age and record, vehicle age, mileage, use, options</td><td>Collision, glass, theft, liability</td><td>Implemented</td></tr>
     <tr><td><b>Homeowners (HO-3)</b></td><td>A house and what is in it</td><td>Dwelling, location</td><td>Replacement cost, construction, roof age, fire protection, deductible</td><td>Fire, water damage, theft, wind and hail, liability</td><td id="ho">Available in the app (Offerings step); rules in requirements section 14</td></tr>
     <tr><td><b>Dwelling fire / landlord</b></td><td>A rented house, buildings only</td><td>Dwelling, occupancy</td><td>As Homeowners, plus tenant occupancy</td><td>Fire, vandalism, loss of rent</td><td>Concept</td></tr>
-    <tr><td><b>Personal Umbrella</b></td><td>Extra liability above home and auto</td><td>Underlying policies</td><td>Limit, number of drivers, homes, vehicles, prior losses</td><td>A large liability claim</td><td>Concept</td></tr>
-    <tr><td><b>Commercial Property</b></td><td>Buildings and contents of a business</td><td>Location, building</td><td>Construction, occupancy, protection, limits, deductible</td><td>Fire, theft, business interruption</td><td>Concept</td></tr>
-    <tr><td><b>General Liability</b></td><td>A business's liability to others</td><td>Class code, location</td><td>Class, sales or payroll, limits</td><td>Slip and fall, product injury</td><td>Concept</td></tr>
-    <tr><td><b>Businessowners (BOP)</b></td><td>Small business bundle: property plus liability</td><td>Location, building, class</td><td>Both of the above in one quote</td><td>Fire, theft, liability</td><td>Concept</td></tr>
-    <tr><td><b>Commercial Auto</b></td><td>Business vehicles and drivers</td><td>Vehicle, driver, radius</td><td>Vehicle class, radius, garaging, drivers, fleet size</td><td>Collision, liability, cargo</td><td>Concept</td></tr>
-    <tr><td><b>Workers' Compensation</b></td><td>Employees injured at work</td><td>Class code, payroll</td><td>Class rate per $100 of payroll, experience modifier, state</td><td>Medical, lost wages</td><td>Concept</td></tr>
+    <tr><td><b>Personal Umbrella</b></td><td>Extra liability above home and auto</td><td>Underlying policies</td><td>Limit, number of drivers, homes, vehicles, prior losses</td><td>A large liability claim</td><td><b>Implemented</b> (Offerings step; rules in requirements section 20)</td></tr>
+    <tr><td><b>Commercial Property</b></td><td>Buildings and contents of a business</td><td>Location, building</td><td>Construction, occupancy, protection, limits, deductible</td><td>Fire, theft, business interruption</td><td><b>Implemented</b> (Offerings step; rules in requirements section 15)</td></tr>
+    <tr><td><b>General Liability</b></td><td>A business's liability to others</td><td>Class code, location</td><td>Class, sales or payroll, limits</td><td>Slip and fall, product injury</td><td><b>Implemented</b> (Offerings step; rules in requirements section 16)</td></tr>
+    <tr><td><b>Businessowners (BOP)</b></td><td>Small business bundle: property plus liability</td><td>Location, building, class</td><td>Both of the above in one quote</td><td>Fire, theft, liability</td><td><b>Implemented</b> (Offerings step; rules in requirements section 19)</td></tr>
+    <tr><td><b>Commercial Auto</b></td><td>Business vehicles and drivers</td><td>Vehicle, driver, radius</td><td>Vehicle class, radius, garaging, drivers, fleet size</td><td>Collision, liability, cargo</td><td><b>Implemented</b> (Offerings step; rules in requirements section 18)</td></tr>
+    <tr><td><b>Workers' Compensation</b></td><td>Employees injured at work</td><td>Class code, payroll</td><td>Class rate per $100 of payroll, experience modifier, state</td><td>Medical, lost wages</td><td><b>Implemented</b> (Offerings step; rules in requirements section 17)</td></tr>
     <tr><td><b>Commercial Umbrella</b></td><td>Extra liability for a business</td><td>Underlying policies</td><td>Limit, industry, underlying limits</td><td>A large liability claim</td><td>Concept</td></tr>
     <tr><td><b>Inland Marine</b></td><td>Movable property: equipment, jewellery, contractors' tools</td><td>Scheduled items</td><td>Item value, class, location of use</td><td>Theft, damage in transit</td><td>Concept</td></tr>
     <tr><td><b>Professional liability (E&amp;O)</b></td><td>Errors in professional services</td><td>Profession, revenue</td><td>Profession class, revenue, claims history</td><td>An error claim</td><td>Concept</td></tr>
@@ -41,9 +41,11 @@
     <li><b>Test ideas</b>: Coverage A limits at 80% and 125% of the replacement cost, roof age 10, 11, 20 and 21 years, protection class 3, 4, 6, 7, 8, 9, deductible credit, a wind claim and the deductible taken once, a liability claim without a deductible.</li>
   </ul>
 
-  <h2>3. How the other lines differ (concept)</h2>
+  <h2>3. How the other lines differ (concept, and what InsureCore implements)</h2>
+  <p>The notes below explain each line. Where a line is <b>Implemented</b>, the exact numbers and rules of the application are in the requirements document (the section named in each block), so you can test against them.</p>
   <h3>Commercial Property</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 15): Location with 1 to 5 buildings (building, contents and business income limits), occupancy, construction, protection class, sprinklers, vacancy; rate per $100; deductible 1000, 2500 or 5000. Claims: Fire, Water, Theft, Wind/Hail, Business Interruption.</li>
     <li>Risk object: a <b>location</b> with one or more <b>buildings</b>. Limits per building and for business personal property.</li>
     <li>Rating: construction class, occupancy (office, restaurant, warehouse), protection, limit, deductible, coinsurance.</li>
     <li>Rules: vacancy, wood frame with high limits, restaurants without a hood system need review.</li>
@@ -51,26 +53,31 @@
   </ul>
   <h3>General Liability</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 16): Class codes (1 to 6) with a rate per $1,000 of sales or payroll, limits 1M/2M or 2M/4M, deductible, a $500 minimum premium. Excluded classes stop the quote. Claims: Bodily Injury and Property Damage; the reserve cannot exceed the each occurrence limit.</li>
     <li>Risk object: <b>class codes</b> (what the business does) with a rating base such as sales or payroll.</li>
     <li>Rating: rate per $1,000 of the base times limit factors; minimum premium.</li>
     <li>Claims: bodily injury and property damage of third parties; each occurrence and aggregate limits are the important boundaries.</li>
   </ul>
   <h3>Workers' Compensation</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 17): Class codes with payroll, rate per $100, experience modifier 0.70 to 2.00, minimum premium and a $160 expense constant. The premium audit is explained but not built. Claims: Medical Only and Lost Time (medical plus indemnity), no deductible.</li>
     <li>Risk object: <b>class codes with payroll</b> per state. Premium = payroll / 100 x class rate x experience modifier, plus surcharges.</li>
     <li>Audits: the final premium follows the real payroll, so there is a <b>premium audit</b> at the end of the term.</li>
     <li>Claims: medical and indemnity (wage replacement) payments over time.</li>
   </ul>
   <h3>Commercial Auto</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 18): Vehicles by class, radius of operation, drivers (under 21, accidents), fleet discount of 5% or 10%. Claims: Collision, Comprehensive, Liability.</li>
     <li>Like Personal Auto, with vehicle classes, radius of operation, drivers and fleets. Test fleet discounts and the driver list.</li>
   </ul>
   <h3>Umbrella (personal and commercial)</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 20): The Personal Umbrella is built: underlying policies, the minimum underlying limits (auto 250,000, homeowners 300,000) and youthful drivers. A claim pays only above the underlying limit (modelled as a deductible). The commercial umbrella stays a concept.</li>
     <li>Sits above underlying policies. The rule that matters: the underlying limits must be at least the required minimum, otherwise the umbrella is refused.</li>
   </ul>
   <h3>Businessowners (BOP)</h3>
   <ul>
+    <li><b>Implemented in InsureCore</b> (requirements section 19): Property part (per building) and liability part (own line) on one quote, with both subtotals in the Rating Basis. Claims: Fire, Theft, Water, Liability.</li>
     <li>One quote and one price for property and liability. Test that the parts add up, that a part can be removed, and that eligibility is checked for both.</li>
   </ul>
 

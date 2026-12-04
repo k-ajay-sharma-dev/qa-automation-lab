@@ -723,7 +723,7 @@
     if (!lc.ok) { say('err', ['Coverage cannot be verified: ' + lc.msg, 'Go Back and correct the loss date or choose another policy.']); render(); return }
     var r = IC.createClaim(fnol, pol, user.name)
     var msgs = ['Claim ' + r.claim.number + ' was created.'].concat(r.warn)
-    if (r.claim.escalated) msgs.push('Injuries were reported: the claim is flagged for Claims Supervisor review.')
+    if (r.claim.escalated) msgs.push(r.claim.product && r.claim.injuries !== 'Yes' ? 'The claim is flagged for Claims Supervisor review.' : 'Injuries were reported: the claim is flagged for Claims Supervisor review.')
     fnol = null; say(r.warn.length ? 'warn' : 'info', msgs); go('#/claim/' + r.claim.id)
   }
 

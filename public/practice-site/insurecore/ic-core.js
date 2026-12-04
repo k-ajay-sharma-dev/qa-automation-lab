@@ -474,6 +474,11 @@ var IC = (function () {
       var lim = RESERVE_LIMIT[role]
       if (!lim) out.push({ path: 'amount', msg: 'Your role cannot change reserves.' })
       else if (amt > lim) out.push({ path: 'amount', msg: 'The reserve exceeds your authority of ' + money(lim) + '. A Claims Supervisor must set it.' })
+      var rpol = c.product ? db.policies.filter(function (x) { return x.id === c.pol })[0] : null, rl = rpol ? lobOf(rpol) : null
+      if (rl && rl.claim.reserveLimit) {
+        var cap = rl.claim.reserveLimit(e, rpol.data, c)
+        if (cap != null && amt > cap) out.push({ path: 'amount', msg: 'The reserve exceeds the limit of the policy for this exposure (' + e.cov + ': ' + money(cap) + ').' })
+      }
       var tot = exposureTotals(c, e)
       if (amt < e.paid + tot.pending) out.push({ path: 'amount', msg: 'The reserve cannot be lower than the amount already paid or pending (' + money(e.paid + tot.pending) + ').' })
     }
@@ -830,6 +835,9 @@ var IC = (function () {
   //     escalate?(f) -> bool                       flags the claim for supervisor review
   //     location?(data) -> string                  prefill of Loss Location
   //     validate?(f, pol) -> [ { path, msg } ]     extra validation
+  //     reserveLimit?(exposure, data, claim) -> number | null   (added with the commercial lines) the policy limit that caps the
+  //                                                  reserve of an exposure; a larger reserve is refused with 'The reserve exceeds
+  //                                                  the limit of the policy for this exposure (...)'. null or no hook = no cap.
   //   }
   // Reserves, payments, authority limits, approval, closing, deductible and Final payment rules are shared and need no code.
   // ======================================================================================================================

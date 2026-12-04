@@ -9,7 +9,7 @@
 <body style="background:#e9edf1">
 <div class="doc">
   <h1>InsureCore PolicyHub - Business Requirements</h1>
-  <p>Personal Auto and Homeowners (section 14), releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
+  <p>Personal Auto, Homeowners (section 14) and the commercial and umbrella lines (sections 15 to 20: Commercial Property, General Liability, Workers' Compensation, Commercial Auto, Businessowners, Personal Umbrella), releases 1 (policy), 2 (claims), 3 (billing), 4 (API) and 5 (change and renewal) (training). This is the document a tester receives: use it to design test cases, then check the application against it. If the application and this document disagree, you have found a defect.</p>
   <p><a href="index.html">Open the application</a> &nbsp;|&nbsp; Test users: <code>agent1</code> (Producer), <code>uw1</code> (Underwriter), <code>adj1</code> (Adjuster), <code>sup1</code> (Claims Supervisor), <code>bill1</code> (Billing Clerk), <code>admin1</code> (Administrator), <code>locked1</code> (locked). Password <code>Test@123</code>.</p>
 
   <h2>1. Roles and permissions</h2>
@@ -266,6 +266,208 @@
     <tr><td class="rid">HO-CLM-4</td><td>Reserves, payment authority (Adjuster 5,000.00, Supervisor 25,000.00), approval, Final payments, closing exposures and the claim, and reopening are exactly as in section 9. The claim file shows a <b>Risk Summary</b> (property, dwelling, Coverage A, deductible, liability limit) instead of driver and vehicle, and the loss details of the home.</td></tr>
   </table>
   <p class="muted">The REST API supports Homeowners too: POST /submissions with <code>"product": "Homeowners"</code> and the <code>risk</code> and <code>coverages</code> parts (see the header of scripts/insurecore-api.mjs).</p>
+
+  <h2>15. Commercial Property (CP)</h2>
+  <p>The buildings, contents and lost income of a business location. Same wizard, underwriting, binding, change, renewal, cancellation, billing and claims machinery as sections 4 to 14 (the $25 policy fee, the 2.5% surcharge, the 3% renewal adjustment, payment plans, reserve and payment authority, Final payments and closing are unchanged). Policy numbers start with CP. Wizard steps 3 to 5 are <b>Location</b>, <b>Buildings</b> and <b>Coverages</b>. Cancellation reasons: Insured request, Sold or closed the business, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>15.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CP-VAL-1</td><td>Qualification: both questions (property loss of more than $25,000 in the last 3 years; applicant owns or leases the building) must be answered Yes or No.</td></tr>
+    <tr><td class="rid">CP-VAL-2</td><td><b>Location</b> (prefilled from the account): street address, city, ZIP 5 digits; Occupancy Office, Retail, Restaurant, Warehouse or Manufacturing; Cooking Hood System Yes, No or Not applicable (default Not applicable; for a Restaurant it must be Yes or No: <i>Location: Cooking Hood System must be answered Yes or No for a Restaurant.</i>); Year Built four digits from 1850 to next year; Construction Frame, Masonry or Fire Resistive; Stories 1 to 50; Sprinklered Yes or No; Fire Protection Class 1 to 10; Vacancy a whole number 0 to 100 (default 0).</td></tr>
+    <tr><td class="rid">CP-VAL-3</td><td><b>Buildings</b>: at least 1 and at most 5 (<i>Buildings: at least 1 required.</i>, <i>at most 5 allowed.</i>). Each has Description (required), Building Limit (whole dollars 10,000 to 10,000,000), Business Personal Property Limit (0 to 10,000,000) and Business Income Limit (0 to 10,000,000). Messages are numbered: <i>Building 2: Building Limit ($) must be a whole dollar amount from 10,000 to 10,000,000.</i></td></tr>
+    <tr><td class="rid">CP-VAL-4</td><td><b>Coverages</b>: All-Peril Deductible 1000, 2500 or 5000 (default 2500). Optional Equipment Breakdown, flat 150 per 12 months.</td></tr>
+  </table>
+  <h3>15.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CP-RAT-1</td><td><b>Rate per $100</b> of limit for 12 months by occupancy: Office 0.12, Retail 0.15, Restaurant 0.30, Warehouse 0.18, Manufacturing 0.25. The same rate is used for the building, business personal property and business income limits.</td></tr>
+    <tr><td class="rid">CP-RAT-2</td><td><b>Construction</b> factor: Frame 1.30, Masonry 1.00, Fire Resistive 0.80. <b>Protection class</b> factor: classes 1 to 3 0.90, 4 to 6 1.00, 7 to 9 1.15, 10 1.30 (class 10 is blocked by CP-UWR-2). <b>Sprinklered</b> Yes 0.85, No 1.00.</td></tr>
+    <tr><td class="rid">CP-RAT-3</td><td><b>Deductible</b> factor: 1000 is 1.10, 2500 is 1.00, 5000 is 0.92. <b>Term factor</b>: 1 for 12 months, 0.5 for 6 months.</td></tr>
+    <tr><td class="rid">CP-RAT-4</td><td><b>Premium of a coverage</b> = (limit / 100) x rate x construction x protection class x sprinkler x deductible x term. Each building shows up to three lines (Building, Business personal property, Business income; a limit of 0 gives no line), each rounded to cents. Equipment Breakdown is a separate line, 150 x term. Then the fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Office, Masonry, protection class 5, sprinklered Yes, deductible 2500, 12 months, one building with Building 500,000, BPP 100,000, Business Income 50,000. Factor = 0.12 x 1.00 x 1.00 x 0.85 x 1.00 = 0.102. Building 5,000 x 0.102 = <b>510.00</b>; BPP 1,000 x 0.102 = <b>102.00</b>; Business Income 500 x 0.102 = <b>51.00</b>. Premium 663.00, fee 25.00, surcharge 16.58, <b>Total Cost $704.58</b>. A second case: one building 4,500,000 / 800,000 / 300,000 gives 4,590.00 + 816.00 + 306.00 = 5,712.00, fee 25.00, surcharge 142.80, <b>Total Cost $5,879.80</b> (and a Block Bind, see CP-UWR-4).</div>
+  <h3>15.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CP-UWR-1</td><td><b>Block Quote</b> (U-CP1): Vacancy above 40% (40 is allowed, 41 is blocked).</td></tr>
+    <tr><td class="rid">CP-UWR-2</td><td><b>Block Quote</b> (U-CP2): Fire Protection Class 10.</td></tr>
+    <tr><td class="rid">CP-UWR-3</td><td><b>Block Quote</b> (U-CP3): Occupancy Restaurant and Cooking Hood System No.</td></tr>
+    <tr><td class="rid">CP-UWR-4</td><td><b>Block Bind</b> (U-CP4): total insured value (sum of building, BPP and business income limits of all buildings) above 5,000,000 (exactly 5,000,000 is allowed). (Q-loss3): a property loss of more than $25,000 in the last 3 years (answer Yes).</td></tr>
+  </table>
+  <h3>15.4 Claims</h3>
+  <p>Loss Type: Fire, Water, Theft, Wind/Hail, Business Interruption. Loss Location is prefilled with the address.</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CP-CLM-1</td><td><b>Building Affected</b> (1 to 5) is required and cannot be higher than the number of buildings (<i>Building Affected must be between 1 and 1 (the policy has 1 building).</i>). For Fire, Water and Wind/Hail two check boxes are offered (BPP also damaged, Business income also lost); Theft offers Business income also lost. Business Interruption requires Days the Business Is Suspended (1 to 365).</td></tr>
+    <tr><td class="rid">CP-CLM-2</td><td>Exposures: Fire, Water and Wind/Hail create <b>Building Damage</b> (Building Coverage), plus Business Personal Property Damage and Business Income Loss when ticked. Theft creates Business Personal Property Damage (and Business Income Loss when ticked). Business Interruption creates Business Income Loss.</td></tr>
+    <tr><td class="rid">CP-CLM-3</td><td><b>Deductible</b>: the policy deductible applies once, on the first exposure of the loss; the other exposures have none. A Fire claim with Business income lost is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">CP-CLM-4</td><td>A reserve cannot exceed the sum of the policy limits of its coverage (Building, BPP or Business Income): <i>The reserve exceeds the limit of the policy for this exposure (Building Coverage: $500,000.00).</i> Authority limits (Adjuster reserve 10,000 and payment 5,000, Supervisor 100,000 and 25,000) apply as in section 9.</td></tr>
+  </table>
+
+  <h2>16. General Liability (GL)</h2>
+  <p>The liability of a business to third parties, rated on sales or payroll by class code. Policy numbers start with GL. Wizard steps 3 to 5 are <b>Business</b>, <b>Class Codes</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Business closed, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>16.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">GL-VAL-1</td><td>Qualification: liability claim of more than $50,000 in the last 3 years; subcontractors used without certificates of insurance. Both must be answered.</td></tr>
+    <tr><td class="rid">GL-VAL-2</td><td><b>Business</b>: Legal Name (prefilled from the account), Industry (description of operations) required; Years in Business a whole number 0 to 200.</td></tr>
+    <tr><td class="rid">GL-VAL-3</td><td><b>Class Codes</b>: 1 to 6. Class Code from the list below, Exposure Base Sales or Payroll (default Sales), Annual Amount a whole dollar amount from 1 to 1,000,000,000.<br>10001 Office, clerical 0.45; 10002 Retail store 1.20; 10003 Restaurant 2.40; 10004 Contractor, carpentry 9.50; 10005 Contractor, electrical 6.80; 10006 Auto repair shop 4.10; 10007 Fireworks sales 14.00 (excluded); 10008 Asbestos removal 22.00 (excluded). The number is the <b>rate per $1,000</b> of the amount for the 1,000,000 / 2,000,000 limit with no deductible.</td></tr>
+    <tr><td class="rid">GL-VAL-4</td><td><b>Coverages</b>: Each Occurrence / General Aggregate Limit 1000000/2000000 or 2000000/4000000 (default the first); Deductible per Claim None, 1000 or 5000 (default None).</td></tr>
+  </table>
+  <h3>16.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">GL-RAT-1</td><td><b>Limit</b> factor: 1M / 2M is 1.00, 2M / 4M is 1.35. <b>Deductible</b> factor: None 1.00, 1000 0.95, 5000 0.90. <b>Term factor</b> 1 or 0.5.</td></tr>
+    <tr><td class="rid">GL-RAT-2</td><td><b>Premium of a class code</b> = (amount / 1000) x class rate x limit factor x deductible factor x term, rounded to cents. One quote line per class code.</td></tr>
+    <tr><td class="rid">GL-RAT-3</td><td><b>Minimum premium</b>: 500.00 for 12 months (250.00 for 6 months), applied to the sum of the class lines. When the sum is lower, an extra line <i>Minimum premium adjustment</i> adds the difference, so the premium is exactly the minimum. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> 1M / 2M, deductible 1000, 12 months. Class 10002 Retail store, Sales 400,000: 400 x 1.20 x 1.00 x 0.95 = <b>456.00</b>. Class 10001 Office, Payroll 100,000: 100 x 0.45 x 0.95 = <b>42.75</b>. Sum 498.75 is below 500.00, so the minimum premium adjustment is <b>1.25</b> and the premium is 500.00. Fee 25.00, surcharge 12.50, <b>Total Cost $537.50</b>. With only the Office class (and deductible None): 45.00 + 455.00 adjustment = 500.00.</div>
+  <h3>16.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">GL-UWR-1</td><td><b>Block Quote</b> (U-GL1-c1, c2, ...): a class code 10007 Fireworks sales or 10008 Asbestos removal (one issue per excluded class).</td></tr>
+    <tr><td class="rid">GL-UWR-2</td><td><b>Block Bind</b> (U-GL2): the sum of all Annual Amounts (sales and payroll) above 10,000,000 (exactly 10,000,000 is allowed).</td></tr>
+    <tr><td class="rid">GL-UWR-3</td><td><b>Block Bind</b> (U-GL3): Years in Business below 1 (0). (Q-claims3, Q-subs): answer Yes.</td></tr>
+  </table>
+  <h3>16.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">GL-CLM-1</td><td>Loss Type is <b>Bodily Injury</b> or <b>Property Damage</b>. Where It Happened (Insured premises, Customer site, Product or completed work) and Third Party Name are required. A Bodily Injury claim is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">GL-CLM-2</td><td>One exposure: <b>Third-Party Bodily Injury</b> or <b>Third-Party Property Damage</b> under General Liability - Each Occurrence, claimant = the third party. The <b>deductible per claim</b> of the policy (None, 1000 or 5000) is on it and is taken from the first payment(s).</td></tr>
+    <tr><td class="rid">GL-CLM-3</td><td><b>Each occurrence limit</b>: a reserve cannot exceed the each occurrence limit (1,000,000 or 2,000,000): <i>The reserve exceeds the limit of the policy for this exposure (General Liability - Each Occurrence: $1,000,000.00).</i> This is checked in addition to the authority limit, so a Supervisor (authority 100,000) sees only the authority message below 1,000,000 and both messages above it. The aggregate limit is not tracked (documented only).</td></tr>
+  </table>
+
+  <h2>17. Workers' Compensation (WC)</h2>
+  <p>Medical and wage replacement for employees injured at work, rated on payroll by class code. Policy numbers start with WC. Wizard steps 3 to 5 are <b>Employer</b>, <b>Class Codes</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. In real life a <b>premium audit</b> at the end of the term adjusts the premium to the actual payroll; InsureCore documents this and does not implement it (the premium stays the estimate).</p>
+  <h3>17.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">WC-VAL-1</td><td>Qualification: workers' compensation cancelled or non-renewed in the last 3 years; employees working in other states. Both must be answered.</td></tr>
+    <tr><td class="rid">WC-VAL-2</td><td><b>Employer</b>: Legal Name (prefilled); FEIN in the format 12-3456789 (<i>Employer: FEIN must be in the format 12-3456789.</i>); Years in Business 0 to 200; Experience Modifier from 0.70 to 2.00 with exactly two decimals (default 1.00); Written Safety Program in Place Yes or No (required).</td></tr>
+    <tr><td class="rid">WC-VAL-3</td><td><b>Class Codes</b>: 1 to 6. Class Code (list below), Number of Employees 1 to 9,999, Annual Payroll a whole dollar amount greater than 0 (up to 1,000,000,000).<br>Rate per $100 of payroll: 8810 Clerical office 0.25; 8742 Outside sales 0.55; 8017 Retail store 2.10; 9014 Janitorial services 5.60; 7219 Trucking 7.40; 5183 Plumbing 4.20; 5645 Carpentry, residential 9.80; 5551 Roofing 18.50.</td></tr>
+    <tr><td class="rid">WC-VAL-4</td><td><b>Coverages</b>: Employers' Liability Limit 100000/500000/100000 or 500000/500000/500000 (no factor). The workers' compensation benefit itself is statutory.</td></tr>
+  </table>
+  <h3>17.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">WC-RAT-1</td><td><b>Premium of a class code</b> = (payroll / 100) x class rate x experience modifier x term factor (1 or 0.5), rounded to cents. One quote line per class code.</td></tr>
+    <tr><td class="rid">WC-RAT-2</td><td><b>Minimum premium</b>: 750.00 for 12 months (375.00 for 6 months) on the sum of the class lines (before the expense constant). A lower sum is raised with a <i>Minimum premium adjustment</i> line.</td></tr>
+    <tr><td class="rid">WC-RAT-3</td><td><b>Expense constant</b>: flat 160.00 on every policy, not multiplied by the modifier or the term. It is added after the minimum premium check. Then fee 25.00, surcharge 2.5% (of the premium including the expense constant) and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Modifier 1.10, 12 months. Plumbing payroll 500,000: 5,000 x 4.20 x 1.10 = <b>23,100.00</b>. Clerical office payroll 80,000: 800 x 0.25 x 1.10 = <b>220.00</b>. Sum 23,320.00 (above the minimum), expense constant 160.00, premium <b>23,480.00</b>, fee 25.00, surcharge 587.00, <b>Total Cost $24,092.00</b>. A small risk: Clerical office payroll 80,000 with modifier 1.00 gives 200.00, raised to the minimum 750.00; premium 750.00 + 160.00 = 910.00.</div>
+  <h3>17.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">WC-UWR-1</td><td><b>Block Quote</b> (U-WC1): every class code is 5551 Roofing and the Written Safety Program is No. (With one other class, or with the program Yes, there is no issue.)</td></tr>
+    <tr><td class="rid">WC-UWR-2</td><td><b>Block Bind</b> (U-WC2): Experience Modifier above 1.50 (1.50 is allowed, 1.51 is blocked).</td></tr>
+    <tr><td class="rid">WC-UWR-3</td><td><b>Block Bind</b> (U-WC3): total payroll above 5,000,000. (Q-cancelled, Q-otherStates): answer Yes.</td></tr>
+  </table>
+  <h3>17.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">WC-CLM-1</td><td>Loss Type is <b>Medical Only</b> or <b>Lost Time</b>. The loss date is the injury date and must be inside the policy period (not before the effective date, not on or after expiration, not after cancellation). Injured Employee and Part of the Body are required; Lost Time also needs Days Away from Work (1 to 365).</td></tr>
+    <tr><td class="rid">WC-CLM-2</td><td>Exposures (claimant = the employee, no deductible): Medical Only creates <b>Medical</b>; Lost Time creates <b>Medical</b> and <b>Indemnity (wage replacement)</b>. A Lost Time claim with more than 30 days away is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">WC-CLM-3</td><td>Reserves, payments, approval and closing as in section 9; the first payment is not reduced by a deductible.</td></tr>
+  </table>
+
+  <h2>18. Commercial Auto (CA)</h2>
+  <p>Business vehicles and their drivers. Policy numbers start with CA. Wizard steps 3 to 5 are <b>Business</b>, <b>Vehicles and Drivers</b> (two lists on one step) and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Sold vehicles, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>18.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CA-VAL-1</td><td>Qualification: hazardous materials hauled; DUI conviction of a driver in the last 5 years. Both must be answered.</td></tr>
+    <tr><td class="rid">CA-VAL-2</td><td><b>Business</b>: Business Name (prefilled), Radius of Operation Local, Intermediate or Long haul, Garaging State (CA, TX, NY, FL, IL, WA).</td></tr>
+    <tr><td class="rid">CA-VAL-3</td><td><b>Vehicles</b>: 1 to 10. VIN 17 letters and digits without I, O, Q and unique within the submission (<i>Vehicle 2: VIN is the same as Vehicle 1.</i>); Year 1981 to next year; Make, Model; Vehicle Class Light truck, Medium truck, Heavy truck or Van; Cost New 1 to 1,000,000; Gross Vehicle Weight 1,000 to 80,000 lbs.</td></tr>
+    <tr><td class="rid">CA-VAL-4</td><td><b>Drivers</b>: 1 to 10. Driver Name; Date of Birth MM/DD/YYYY (at least 16 years old on the effective date); License Number 5 to 15 letters and digits; Years Licensed 0 to 70; At-fault Accidents 0 to 9 (default 0).</td></tr>
+    <tr><td class="rid">CA-VAL-5</td><td><b>Coverages</b>: Liability (combined single limit) 300000, 500000 or 1000000 (default 500000); Collision Deductible None, 500, 1000 or 2500 (default 1000); Comprehensive Deductible None, 250, 500 or 1000 (default 500).</td></tr>
+  </table>
+  <h3>18.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CA-RAT-1</td><td><b>Base premium</b> per vehicle for 12 months: 1,200.00. <b>Class factor</b>: Light truck 1.00, Van 1.10, Medium truck 1.35, Heavy truck 1.80. <b>Radius factor</b>: Local 1.00, Intermediate 1.20, Long haul 1.50. Term factor 1 or 0.5.</td></tr>
+    <tr><td class="rid">CA-RAT-2</td><td><b>Driver factor</b> (the highest of all drivers is used for every vehicle): 1.00 + 0.15 per at-fault accident + 0.20 if the driver is under 25 on the effective date + 0.10 if licensed less than 3 years.</td></tr>
+    <tr><td class="rid">CA-RAT-3</td><td><b>Vehicle premium</b> V = base x class x radius x driver x term. Liability = V x 60% x limit factor (300000 1.00, 500000 1.15, 1000000 1.30). Collision = V x 25% x deductible factor (500 1.00, 1000 0.85, 2500 0.70) x cost factor. Comprehensive = V x 15% x deductible factor (250 1.00, 500 0.85, 1000 0.70) x cost factor. Cost factor from Cost New: up to 30,000 is 1.00, up to 60,000 is 1.25, above 1.50. A coverage with None has no line.</td></tr>
+    <tr><td class="rid">CA-RAT-4</td><td><b>Fleet discount</b>: 1 to 2 vehicles none, 3 to 5 vehicles 5%, 6 or more 10%, on the total of the vehicle lines. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Intermediate radius, Liability 500000, Collision 1000, Comprehensive 500, one driver (46 years old, 20 years licensed, 1 accident: driver factor 1.15). Vehicle 1, 2020 Medium truck, cost 45,000: V = 1,200 x 1.35 x 1.20 x 1.15 = 2,235.60. Liability 2,235.60 x 0.60 x 1.15 = <b>1,542.56</b>; Collision 2,235.60 x 0.25 x 0.85 x 1.25 = <b>593.83</b>; Comprehensive 2,235.60 x 0.15 x 0.85 x 1.25 = <b>356.30</b>; vehicle total 2,492.69. With a Van (cost 35,000, total 2,031.08) and a Light truck (cost 30,000, total 1,705.68) the three vehicles give 6,229.45; fleet discount 5% = -311.47; premium 5,917.98, fee 25.00, surcharge 147.95, <b>Total Cost $6,090.93</b>.</div>
+  <h3>18.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">CA-UWR-1</td><td><b>Block Bind</b> (U-CA1-d1, d2, ...): a driver under 21 on the effective date (21 is allowed).</td></tr>
+    <tr><td class="rid">CA-UWR-2</td><td><b>Block Quote</b> (U-CA2-d1, ...): a driver with 3 or more at-fault accidents. (Q-hazmat): hazardous materials hauled (answer Yes).</td></tr>
+    <tr><td class="rid">CA-UWR-3</td><td><b>Block Bind</b> (U-CA3): at least one Heavy truck and Radius of Operation Long haul. (Q-dui): answer Yes.</td></tr>
+  </table>
+  <h3>18.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">CA-CLM-1</td><td>Loss Type Collision, Comprehensive or Liability. Vehicle (1 to 10) and Driver (1 to 10) are required and cannot be higher than the numbers on the policy. Collision and Liability need At fault; Liability needs Injuries and Third Party Name.</td></tr>
+    <tr><td class="rid">CA-CLM-2</td><td>Collision and Comprehensive create <b>Vehicle Damage</b> with the deductible of the policy; a loss type whose coverage is None gives no coverage and no exposure. Liability creates <b>Third-Party Bodily Injury</b> (Injuries Yes, flagged for supervisor review) or <b>Third-Party Property Damage</b>, no deductible, and its reserve cannot exceed the liability limit.</td></tr>
+  </table>
+
+  <h2>19. Businessowners (BOP)</h2>
+  <p>A small business package: the property of one location and the business liability in one quote. Policy numbers start with BOP. Wizard steps 3 to 5 are <b>Business and Location</b>, <b>Buildings</b> and <b>Coverages</b>. The quote shows the <b>property part</b> (one line per building) and the <b>liability part</b> (its own line) separately, and the Rating Basis ends with the two subtotals, so a tester can check that they add up. Everything not stated behaves as in section 14.</p>
+  <h3>19.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">BOP-VAL-1</td><td>Qualification: part of the premises rented to another business; the business sells or serves alcohol. Both must be answered.</td></tr>
+    <tr><td class="rid">BOP-VAL-2</td><td><b>Business</b>: Business Name, Annual Sales (whole dollars 1 to 1,000,000,000), Years in Business 0 to 200. <b>Location</b>: address, city, ZIP 5 digits; Occupancy Office, Retail, Restaurant or Service; Cooking on the Premises Yes or No (default No); Year Built 1850 to next year; Construction Frame, Masonry or Fire Resistive; Sprinklered Yes or No; Fire Protection Class 1 to 10.</td></tr>
+    <tr><td class="rid">BOP-VAL-3</td><td><b>Buildings</b>: 1 to 3. Description, Building Limit (10,000 to 10,000,000), Business Personal Property Limit (0 to 10,000,000).</td></tr>
+    <tr><td class="rid">BOP-VAL-4</td><td><b>Coverages</b>: Business Liability Limit (each occurrence) 1000000 or 2000000 (default 1000000); Property Deductible 500, 1000 or 2500 (default 1000).</td></tr>
+  </table>
+  <h3>19.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">BOP-RAT-1</td><td><b>Property part.</b> Rate per $100 by occupancy: Office 0.10, Retail 0.13, Restaurant 0.26, Service 0.12. Construction: Frame 1.25, Masonry 1.00, Fire Resistive 0.85. Protection class: 1 to 3 0.90, 4 to 6 1.00, 7 to 10 1.15. Sprinklered Yes 0.90. Deductible: 500 1.10, 1000 1.00, 2500 0.92. Each building has a Building line and (limit above 0) a BPP line = (limit / 100) x rate x construction x protection x sprinkler x deductible x term.</td></tr>
+    <tr><td class="rid">BOP-RAT-2</td><td><b>Liability part.</b> (Annual Sales / 1000) x liability rate x limit factor x term. Liability rate per $1,000 of sales: Office 0.35, Retail 0.80, Restaurant 1.40, Service 0.65. Limit factor: 1,000,000 is 1.00, 2,000,000 is 1.30. It is one separate line.</td></tr>
+    <tr><td class="rid">BOP-RAT-3</td><td>Premium = property part + liability part (each part rounded to cents). The Rating Basis shows <i>Property part total</i> and <i>Liability part total</i>. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Retail, Masonry, protection class 4, no sprinklers, deductible 1000, liability 1,000,000, annual sales 600,000, one building 400,000 and BPP 100,000, 12 months. Property: 4,000 x 0.13 = <b>520.00</b> and 1,000 x 0.13 = <b>130.00</b>, part total 650.00. Liability: 600 x 0.80 = <b>480.00</b>. Premium 1,130.00, fee 25.00, surcharge 28.25, <b>Total Cost $1,183.25</b>.</div>
+  <h3>19.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">BOP-UWR-1</td><td><b>Block Bind</b> (U-BOP1): Occupancy Restaurant and Cooking on the Premises Yes. (U-BOP2): Annual Sales above 3,000,000 (exactly 3,000,000 is allowed). (U-BOP5): Years in Business below 1. (Q-rented, Q-alcohol): answer Yes.</td></tr>
+    <tr><td class="rid">BOP-UWR-2</td><td><b>Block Quote</b> (U-BOP3): Fire Protection Class 10. (U-BOP4): all building and BPP limits together above 2,500,000 (the risk is too large for a Businessowners policy).</td></tr>
+  </table>
+  <h3>19.4 Claims</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">BOP-CLM-1</td><td>Loss Type Fire, Theft, Water or Liability. Property losses need Building Affected (1 to 3, not above the number of buildings); Fire and Water offer BPP also damaged. Liability needs Injuries and Third Party Name.</td></tr>
+    <tr><td class="rid">BOP-CLM-2</td><td>Fire and Water create <b>Building Damage</b> (property deductible, once) and optionally Business Personal Property Damage; Theft creates Business Personal Property Damage (deductible). Liability creates <b>Third-Party Bodily Injury</b> (flagged for supervisor review) or <b>Third-Party Property Damage</b> under Business Liability, no deductible. Reserves are capped by the limits (building, BPP, liability).</td></tr>
+  </table>
+
+  <h2>20. Personal Umbrella (UMB)</h2>
+  <p>Extra personal liability of 1, 2 or 5 million above the underlying auto, homeowners and watercraft policies. Policy numbers start with UMB. Wizard steps 3 to 5 are <b>Underlying Policies</b>, <b>Exposure</b> and <b>Coverages</b>. Everything not stated behaves as in section 14. Cancellation reasons: Insured request, Underlying policy lapsed, Non-payment, Underwriting reason, Fraud.</p>
+  <h3>20.1 Validation</h3>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">UMB-VAL-1</td><td>Qualification: any policy cancelled or non-renewed in the last 3 years; any vehicle or property used for business. Both must be answered.</td></tr>
+    <tr><td class="rid">UMB-VAL-2</td><td><b>Underlying Policies</b>: 1 to 5. Policy Type Auto, Homeowners or Watercraft; Carrier; Policy Number 4 to 20 letters, digits or dashes; Liability Limit a whole dollar amount greater than 0.</td></tr>
+    <tr><td class="rid">UMB-VAL-3</td><td><b>Exposure</b>: Number of Drivers 1 to 20 (default 1), Homes 0 to 10, Vehicles 0 to 20, Watercraft 0 to 10, Youthful Drivers (under 25) 0 to 20 and not more than the Number of Drivers (<i>Exposure: Youthful Drivers cannot be more than the Number of Drivers.</i>).</td></tr>
+    <tr><td class="rid">UMB-VAL-4</td><td><b>Coverages</b>: Umbrella Liability Limit 1000000, 2000000 or 5000000 (default 1000000).</td></tr>
+  </table>
+  <h3>20.2 Rating</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">UMB-RAT-1</td><td><b>Base premium</b> for 12 months: 180.00 for the first million plus 120.00 for each additional million (1M 180.00, 2M 300.00, 5M 660.00).</td></tr>
+    <tr><td class="rid">UMB-RAT-2</td><td><b>Exposure factor</b> = 1.00 + 0.05 x drivers + 0.10 x homes + 0.04 x vehicles + 0.08 x watercraft + 0.25 x youthful drivers.</td></tr>
+    <tr><td class="rid">UMB-RAT-3</td><td><b>Premium</b> = base x exposure factor x term factor (1 or 0.5), one line. Then fee, surcharge and total as in section 14.2.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> 1,000,000 limit, 2 drivers, 1 home, 2 vehicles, no watercraft, no youthful drivers, 12 months: factor 1.00 + 0.10 + 0.10 + 0.08 = 1.28; 180.00 x 1.28 = <b>230.40</b>. Fee 25.00, surcharge 5.76, <b>Total Cost $261.16</b>.</div>
+  <h3>20.3 Underwriting</h3>
+  <table>
+    <tr><th>ID</th><th>Rule</th></tr>
+    <tr><td class="rid">UMB-UWR-1</td><td><b>Block Quote</b> (U-UMB1-u1, u2, ...): an underlying <b>Auto</b> policy with a liability limit below 250,000 (250,000 is allowed). One issue per underlying policy.</td></tr>
+    <tr><td class="rid">UMB-UWR-2</td><td><b>Block Quote</b> (U-UMB2-u1, ...): an underlying <b>Homeowners</b> policy with a liability limit below 300,000. Watercraft has no minimum. (Q-business): business use (answer Yes).</td></tr>
+    <tr><td class="rid">UMB-UWR-3</td><td><b>Block Bind</b> (U-UMB3): more than 2 youthful drivers (3 or more). (Q-cancelled): answer Yes.</td></tr>
+  </table>
+  <h3>20.4 Claims (the simple model)</h3>
+  <p>A single Loss Type, <b>Liability</b>. The umbrella pays only the part of the loss <b>above</b> the liability limit of the underlying policy that responds. This is modelled with the deductible: the claim asks which underlying policy is involved, and the exposure gets a deductible equal to the highest liability limit of that type on the policy. Loss Location is required (no prefill).</p>
+  <table>
+    <tr><th>ID</th><th>Requirement</th></tr>
+    <tr><td class="rid">UMB-CLM-1</td><td>Underlying Policy Involved (Auto, Homeowners or Watercraft) must exist on the policy (<i>The policy has no underlying Watercraft policy.</i>). Injuries and Third Party Name are required. Every umbrella claim is flagged for Claims Supervisor review.</td></tr>
+    <tr><td class="rid">UMB-CLM-2</td><td>One exposure: <b>Third-Party Bodily Injury</b> (Injuries Yes) or <b>Third-Party Property Damage</b> under Umbrella Liability, with the underlying limit as its deductible. A payment is reduced by the deductible left, so nothing is paid by the umbrella for a loss that stays at or under the underlying limit. A reserve cannot exceed the umbrella limit.</td></tr>
+  </table>
+  <div class="tip"><b>Worked example.</b> Underlying Auto 250,000, claim with Underlying Policy Involved Auto: exposure deductible 250,000.00. A Supervisor sets a reserve of 90,000.00 and pays a Partial of gross 270,000.00: deductible 250,000.00, net <b>20,000.00</b>, status Paid (net up to 25,000.00 is within the Supervisor's authority). The next gross payment has no deductible.</div>
 
   <h2>8. How to practise</h2>
   <h3>Manual testing</h3>
