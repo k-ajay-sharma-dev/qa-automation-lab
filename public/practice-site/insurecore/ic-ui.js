@@ -82,33 +82,101 @@
   }
 
   // ---------------- shell ----------------
+  // The layout follows the five common areas of an InsuranceSuite screen: Tab Bar (top), Info Bar (context of the
+  // open job or file), Sidebar (Actions menu and menu links), Screen Area (title, toolbar, cards) and the Workspace
+  // (the worksheet docked at the bottom of the wizard).
   function tab(name, href, active, items) {
-    return '<div class="gw-tab' + (active ? ' active' : '') + '" id="TabBar-' + name.replace(/\s/g, '') + 'Tab"><a data-nav="' + href + '" style="color:inherit">' + name + (items ? '<span class="caret">&#9660;</span>' : '') + '</a>' +
-      (items ? '<div class="menu">' + items.map(function (i) { return '<a data-nav="' + i[1] + '">' + i[0] + '</a>' }).join('') + '</div>' : '') + '</div>'
+    return '<div class="gw-tab' + (active ? ' active' : '') + '" id="TabBar-' + name.replace(/\s/g, '') + 'Tab"><a data-nav="' + href + '" class="tl">' + name + '</a>' +
+      (items ? '<span class="dd" aria-hidden="true">&#9662;</span><div class="menu">' + items.map(function (i) { return '<a data-nav="' + i[1] + '">' + i[0] + '</a>' }).join('') + '</div>' : '') + '</div>'
+  }
+  var ICONS = {
+    job: '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="3" y="12" width="18" height="9" rx="1" fill="#e8e8e8"/><path d="M12 3v10m-4-4 4 4 4-4" stroke="#3fae49" stroke-width="2.6" fill="none"/></svg>',
+    file: '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M2 6h8l2 2h10v12H2z" fill="#f6b73c"/><path d="M2 9h20v11H2z" fill="#fcd16b"/></svg>',
+    acct: '<svg viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="8" r="4" fill="#d9d9d9"/><path d="M4 21c0-5 4-7 8-7s8 2 8 7z" fill="#d9d9d9"/></svg>',
+    claim: '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M12 2 3 6v6c0 5 4 9 9 10 5-1 9-5 9-10V6z" fill="#5aa9e6"/><path d="m8 12 3 3 5-6" stroke="#fff" stroke-width="2.2" fill="none"/></svg>',
+    lob: '<svg viewBox="0 0 24 24" width="22" height="22"><rect x="1" y="9" width="14" height="8" rx="1" fill="#5d7fb8"/><path d="M15 11h4l3 3v3h-7z" fill="#7d9bd0"/><circle cx="6" cy="18" r="2.2" fill="#333"/><circle cx="18" cy="18" r="2.2" fill="#333"/></svg>',
+    bill: '<svg viewBox="0 0 24 24" width="20" height="20"><rect x="3" y="5" width="18" height="14" rx="2" fill="#7cc08a"/><rect x="3" y="8" width="18" height="3" fill="#3d7d4a"/></svg>'
+  }
+  // Info Bar: derived from the route, so every screen of a job or file shows the same context (as in the product)
+  function infoBar() {
+    var h = (location.hash || '#/desktop').replace(/^#\//, '').split('/'), it = []
+    function acctLink(a) { return '<span class="ib-acct">Account # <a data-nav="#/account/' + a.id + '" id="InfoBar-AccountNumber">' + a.id + '</a></span>' }
+    function polLink(p) { return '<span class="ib-acct">Policy # <a data-nav="#/policy/' + p.id + '" id="InfoBar-PolicyNumber">' + p.number + '</a></span>' }
+    try {
+      if (h[0] === 'submission') {
+        var s = find(db.submissions, h[1]); if (!s) return ''
+        var sa = find(db.accounts, s.acct), uwr = IC.uwIssues(s).some(function (i) { return i.requested && !i.approved })
+        it = [ICONS.job + '<span id="InfoBar-Job">' + (s.kind ? jobName(s) : 'Submission') + ' SUB-' + s.id + ' (' + esc(s.status) + ')</span>', ICONS.lob + '<span>' + esc(s.data.product) + '</span>',
+          'Eff. ' + esc((s.data.info && s.data.info.eff) || '--'), '<b>' + esc(IC.acctName(sa)) + '</b>', acctLink(sa)]
+        if (s.polId) { var sp = find(db.policies, s.polId); if (sp) it.push(polLink(sp)) }
+        it.push('Underwriter: <b>Una Underwriter</b>')
+        if (uwr) it.push('<b id="InfoBar-UWReview">Under UW Review</b>')
+      } else if (h[0] === 'policy' || (h[0] === 'billing' && h[1])) {
+        var p = find(db.policies, h[1]); if (!p) return ''
+        var pa = find(db.accounts, p.acct)
+        it = [(h[0] === 'billing' ? ICONS.bill + '<span>Billing</span>' : ICONS.file + '<span>Policy File</span>'), ICONS.lob + '<span>' + esc(p.data.product) + '</span>', '<b>' + esc(IC.acctName(pa)) + '</b>', acctLink(pa), polLink(p),
+          '<span id="InfoBar-Status">' + esc(p.status) + (p.status === 'In Force' ? ' (Exp. ' + IC.fmtDate(p.exp) + ')' : '') + '</span>']
+      } else if (h[0] === 'account' && h[1] !== 'new') {
+        var a = find(db.accounts, h[1]); if (!a) return ''
+        it = [ICONS.acct + '<span>Account File</span>', '<b>' + esc(IC.acctName(a)) + '</b>', acctLink(a), esc(a.city) + ', ' + esc(a.state)]
+      } else if (h[0] === 'claim') {
+        var c = find(db.claims, h[1]); if (!c) return ''
+        var cp = find(db.policies, c.pol), ca = find(db.accounts, c.acct)
+        it = [ICONS.claim + '<span>Claim <b>' + c.number + '</b> (' + esc(c.status) + ')</span>', cp ? 'Pol: <a data-nav="#/policy/' + cp.id + '">' + cp.number + '</a>' : '', ca ? 'Ins: <b>' + esc(IC.acctName(ca)) + '</b>' : '', 'DoL: ' + IC.fmtDate(c.lossDate), c.lossType ? esc(c.lossType) : '']
+      }
+    } catch (e) { return '' }
+    it = it.filter(Boolean)
+    return it.length ? '<div class="gw-infobar" id="InfoBar">' + it.map(function (x) { return '<span class="ib">' + x + '</span>' }).join('') + '</div>' : ''
   }
 
   function shell(section, inner) {
-    var d = IC.enabled().ids.length
-    return '<div class="gw-top"><span class="logo">Insure<b>Core</b> PolicyHub</span><span class="env">TRAINING</span>' + (IC.clockOffset() ? '<span class="env" id="TabBar-BillingDate" style="background:#5b21b6">Billing date ' + IC.fmtDate(IC.billingDate()) + '</span>' : '') + '<span class="sp"></span>' +
-      '<span class="quick"><input type="text" id="TabBar-PolicyNumberSearchItem" placeholder="Policy # / Claim # search" data-quick="1"><a class="gw-btn sm" data-act="quick-search" id="TabBar-PolicyNumberSearchItem-go">Go</a></span>' +
-      '<span class="user" id="TabBar-UserInfo">' + esc(user.name) + ' (' + esc(user.role) + ')<a data-act="logout" id="TabBar-Logout">Log Out</a></span></div>' +
-      '<div class="gw-tabs">' + tab('Desktop', '#/desktop', section === 'desktop') +
+    var sysDate = IC.fmtDate(IC.billingDate())
+    return '<div class="gw-tabbar"><span class="logo">Insure<b>Core</b> <i>PolicyHub</i><sup>&reg;</sup></span>' +
+      '<div class="gw-tabs">' + tab('Desktop', '#/desktop', section === 'desktop', [['My Activities', '#/desktop'], ['My Submissions', '#/desktop'], ['My Policies', '#/desktop']]) +
       tab('Account', '#/search', section === 'account', [['New Account...', '#/account/new'], ['Search Accounts', '#/search']]) +
       tab('Policy', '#/search', section === 'policy', [['Search Policies', '#/search']]) +
       tab('Claim', '#/search', section === 'claim', [['New Claim...', '#/fnol'], ['Search Claims', '#/search']]) +
       tab('Billing', '#/billing', section === 'billing', [['Billing Accounts', '#/billing']]) +
-      tab('Search', '#/search', section === 'search') + tab('Administration', '#/admin', section === 'admin', [['Users and Batch Processes', '#/admin'], ['Reinsurance', '#/reinsurance']]) + '</div>' +
-      inner + labHtml() + (modal ? modalHtml() : '')
+      tab('Search', '#/search', section === 'search', [['Accounts', '#/search'], ['Policies', '#/search'], ['Claims', '#/search']]) +
+      tab('Administration', '#/admin', section === 'admin', [['Users and Batch Processes', '#/admin'], ['Reinsurance', '#/reinsurance']]) + '</div>' +
+      '<span class="env" id="TabBar-Env">Env: training</span><span class="env' + (IC.clockOffset() ? ' shifted' : '') + '"' + (IC.clockOffset() ? ' id="TabBar-BillingDate"' : '') + '>SystemDate: ' + sysDate + '</span><span class="sp"></span>' +
+      '<span class="quick"><input type="text" id="TabBar-PolicyNumberSearchItem" placeholder="Go to (Alt+/)" title="QuickJump: a policy number, a claim number, an account number, or Desktop, NewAccount, NewClaim, Search, Billing" data-quick="1"><a class="qj-go" data-act="quick-search" id="TabBar-PolicyNumberSearchItem-go" title="Go">&#9654;</a></span>' +
+      '<span class="unsaved" title="Unsaved work: none">&#128427;</span>' +
+      '<span class="user" id="TabBar-UserInfo" title="Options">' + esc(user.name) + ' (' + esc(user.role) + ')<a data-act="logout" id="TabBar-Logout">Log Out</a></span></div>' +
+      infoBar() + inner + labHtml() + (modal ? modalHtml() : '')
+  }
+
+  // Sidebar Actions: a screen that offers an "Actions" menu in its toolbar shows it in the Actions box at the top of
+  // the sidebar instead (same ids, same items), as in the product. Other screens get the general actions.
+  var ACT_RE = /<span class="gw-menu( open)?"><button type="button" class="gw-btn[^"]*" data-act="(menu-[\w-]+)" id="([^"]+)">Actions &#9662;<\/button>(<div class="items"[^>]*>[\s\S]*?<\/div>)<\/span>/
+  function sideActions(section, toolbar) {
+    var m = ACT_RE.exec(toolbar || '')
+    if (m) return { toolbar: toolbar.replace(m[0], ''), html: '<div class="gw-actions gw-menu' + (m[1] || '') + '"><button type="button" class="gw-actbtn" data-act="' + m[2] + '" id="' + m[3] + '"><u>A</u>ctions <span class="arr">&#8600;</span></button>' + m[4] + '</div>' }
+    var h = (location.hash || '').split('/'), items = [['New Account', '#/account/new', 'Actions-NewAccount']]
+    if (h[1] === 'account' && h[2] && h[2] !== 'new') items.unshift(['New Submission', '', 'Actions-NewSubmission'])
+    items.push(['New Claim', '#/fnol', 'Actions-NewClaim'], ['Search Accounts', '#/search', 'Actions-Search'], ['Billing Accounts', '#/billing', 'Actions-Billing'], ['Desktop', '#/desktop', 'Actions-Desktop'])
+    return { toolbar: toolbar, html: '<div class="gw-actions gw-menu' + (openMenu === 'side' ? ' open' : '') + '"><button type="button" class="gw-actbtn" data-act="menu-side" id="Sidebar-Actions"><u>A</u>ctions <span class="arr">&#8600;</span></button><div class="items" id="Sidebar-Actions-menu">' +
+      items.map(function (i) { return i[1] ? '<a data-nav="' + i[1] + '" id="' + i[2] + '">' + i[0] + '</a>' : '<a data-act="new-sub" id="' + i[2] + '">' + i[0] + '</a>' }).join('') + '</div></div>' }
   }
 
   function page(section, title, meta, side, toolbar, content) {
-    return shell(section, '<div class="gw-body"><div class="gw-side">' + side + '</div><div class="gw-main"><div class="gw-title"><h1 id="PageTitle">' + title + '</h1><span class="meta">' + (meta || '') + '</span></div>' +
-      (toolbar ? '<div class="gw-toolbar">' + toolbar + '</div>' : '') + flashHtml() + content + '</div></div>')
+    var sa = sideActions(section, toolbar)
+    return shell(section, '<div class="gw-body"><div class="gw-side">' + sa.html + side + '</div><div class="gw-main"><div class="gw-title"><h1 id="PageTitle">' + title + '</h1><span class="meta">' + (meta || '') + '</span></div>' +
+      (sa.toolbar ? '<div class="gw-toolbar">' + sa.toolbar + '</div>' : '') + flashHtml() + content + '</div></div>')
   }
   function sideLinks(title, links, activeHref) {
     return '<h4>' + title + '</h4>' + links.map(function (l) { return '<a data-nav="' + l[1] + '" class="' + (l[1] === activeHref ? 'active' : '') + '">' + l[0] + '</a>' }).join('')
   }
-  function panel(title, inner, tight, right) { return '<div class="gw-panel"><div class="hd"><span>' + title + '</span>' + (right || '') + '</div><div class="bd' + (tight ? ' tight' : '') + '">' + inner + '</div></div>' }
+  // Tools links at the bottom of the sidebar scroll to a panel of the screen (Notes, Documents, History ...)
+  function sideTools(list) {
+    return '<h4 class="tools">Tools</h4>' + list.map(function (t) { return '<a data-act="scroll-to" data-target="' + panelId(t[1]) + '" id="Sidebar-Tools-' + t[0].replace(/\s/g, '') + '">' + t[0] + '</a>' }).join('')
+  }
+  function panelId(title) { return 'Card-' + String(title).replace(/<[^>]*>/g, '').replace(/\(.*$/, '').replace(/[^A-Za-z0-9]+/g, '') }
+  var usedPanelIds = {}
+  function panel(title, inner, tight, right) {
+    var pid = panelId(title), n = usedPanelIds[pid] = (usedPanelIds[pid] || 0) + 1
+    if (n > 1) pid += '-' + n
+    return '<div class="gw-panel" id="' + pid + '"><div class="hd"><span>' + title + '</span>' + (right || '') + '</div><div class="bd' + (tight ? ' tight' : '') + '">' + inner + '</div></div>' }
   function btn(act, label, extra, id) { return '<button type="button" class="gw-btn ' + (extra || '') + '" data-act="' + act + '"' + (id ? ' id="' + id + '"' : '') + '>' + label + '</button>' }
   function statusPill(s) { var c = /Force|Bound|Issued|Approved|Paid|Current/.test(s) ? 'ok' : /Cancel|Withdrawn|Reject|Void|Past Due|Reversed|Lapse/.test(s) ? 'bad' : 'warn'; return '<span class="pill ' + c + '">' + esc(s) + '</span>' }
 
@@ -294,7 +362,8 @@
     }).join('') + '</tbody></table>' : '<div class="empty">No submissions.</div>', true)
     inner += panel('Policies (' + pols.length + ')', policyTable(pols, 'AccountPoliciesLV'), true)
     inner += notesPanel(a, 'account:' + a.id)
-    return page('account', 'Account ' + a.id + ': ' + esc(IC.acctName(a)), esc(a.city) + ', ' + a.state, sideLinks('Account File', [['Summary', '#/account/' + a.id], ['Search Accounts', '#/search']], '#/account/' + a.id), tb, inner)
+    return page('account', 'Account File Summary', '', sideLinks('Account File', [['Summary', '#/account/' + a.id], ['Search Accounts', '#/search']], '#/account/' + a.id) +
+      sideTools([['Submissions', 'Submissions'], ['Policies', 'Policies'], ['Notes', 'Notes']]), tb, inner)
   }
 
   function notFound(what) {
@@ -307,13 +376,20 @@
   function roIf(c, o) { return c ? Object.assign({}, o, { type: 'ro' }) : o }
   function jobFirst(sub) { return sub.kind ? 2 : 0 }
   function jobName(sub) { return sub.kind === 'Change' ? 'Policy Change' : sub.kind === 'Renewal' ? 'Renewal' : sub.data.product + ' Submission' }
+  // Sidebar of a job: the job and its status, the "Policy Contract" steps (indented), then Risk Analysis, Quote and
+  // Policy Review, then Tools. Steps that cannot be reached yet are greyed out.
   function sideSteps(sub) {
-    return '<h4>' + (sub.kind ? jobName(sub) : sub.data.product) + '</h4>' + IC.stepNames(sub).map(function (n, i) {
-      if (i < jobFirst(sub)) return ''
+    var names = IC.stepNames(sub)
+    function step(n, i, sub2) {
       var reach = i <= sub.maxStep && (i < 7 || sub.quote)
-      var cls = 'step ' + (i === curStep ? 'active ' : '') + (reach ? 'ok' : 'locked')
+      var cls = 'step ' + (sub2 ? 'sub ' : '') + (i === curStep ? 'active ' : '') + (reach ? 'ok' : 'locked')
       return '<div class="' + cls + '" id="SubmissionWizard-Step-' + n.replace(/\s/g, '') + '"' + (reach ? ' data-act="goto-step" data-step="' + i + '"' : '') + '><span class="tick">' + (i < sub.maxStep && i !== curStep ? '&#10003;' : '') + '</span>' + n + '</div>'
-    }).join('')
+    }
+    var out = '<div class="gw-jobhd"><div class="t" id="Sidebar-JobTitle">' + (sub.kind ? jobName(sub) : 'Submission') + ' SUB-' + sub.id + '</div><div class="s" id="Sidebar-JobStatus">' + esc(sub.status) + '</div></div>'
+    out += '<h4 class="grp">&#9662; Policy Contract</h4>'
+    names.forEach(function (n, i) { if (i >= jobFirst(sub) && i <= 5) out += step(n, i, true) })
+    names.forEach(function (n, i) { if (i > 5) out += step(n, i, false) })
+    return out + '<h4 class="tools">Tools</h4><a data-nav="#/account/' + sub.acct + '" id="Sidebar-Tools-Account">Account File</a>' + (sub.polId ? '<a data-nav="#/policy/' + sub.polId + '" id="Sidebar-Tools-PolicyFile">Policy File</a>' : '') + '<a data-act="ws-toggle" id="Sidebar-Tools-Worksheet">Worksheet</a>'
   }
 
   function viewSubmission(id, step) {
@@ -322,14 +398,18 @@
     curSub = sub; curAcct = find(db.accounts, sub.acct); curStep = Math.max(jobFirst(sub), Math.min(8, +step || 0))
     if (sub.status === 'Bound' || sub.status === 'Withdrawn') return page('account', 'SUB-' + sub.id, '', sideLinks('Submission', [['Back to account', '#/account/' + sub.acct]], ''), '', panel('Submission closed', '<p>This submission is ' + sub.status + ' and can no longer be edited.</p>'))
     if (curStep >= 7 && !sub.quote) curStep = 6
-    var tb = btn('step-back', '&lt; Back', '', 'SubmissionWizard-Back') + btn('step-next', curStep === 8 ? 'Next &gt;' : 'Next &gt;', 'primary', 'SubmissionWizard-Next') +
-      (sub.maxStep >= 5 || curStep >= 5 ? btn('quote', 'Quote', '', 'SubmissionWizard-Quote') : '') + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
+    // Close Options holds Withdraw Transaction (as in the product); the id SubmissionWizard-Withdraw stays on that item
+    var closeOpts = '<span class="gw-menu' + (openMenu === 'close' ? ' open' : '') + '"><button type="button" class="gw-btn" data-act="menu-close" id="SubmissionWizard-CloseOptions"><u>C</u>lose Options &#9662;</button><div class="items" id="SubmissionWizard-CloseOptions-menu"><a data-act="withdraw" id="SubmissionWizard-Withdraw">Withdraw Transaction</a></div></span>'
+    var tb = btn('step-back', '&lt; Back', '', 'SubmissionWizard-Back') + btn('step-next', 'Next &gt;', 'primary', 'SubmissionWizard-Next') +
+      (sub.maxStep >= 5 || curStep >= 5 ? btn('quote', '<u>Q</u>uote', '', 'SubmissionWizard-Quote') : '') + btn('save-draft', '<u>S</u>ave Draft', '', 'SubmissionWizard-SaveDraft') + closeOpts
     if (curStep === 8) {
       tb = btn('step-back', '&lt; Back', '', 'SubmissionWizard-Back') + '<span class="gw-menu' + (openMenu === 'bind' ? ' open' : '') + '"><button type="button" class="gw-btn primary" data-act="menu-bind" id="SubmissionWizard-BindOptions">Bind Options &#9662;</button><div class="items" id="SubmissionWizard-BindOptions-menu">' +
-        (sub.kind === 'Change' ? '' : '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a>') + '<a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">' + (sub.kind === 'Change' ? 'Issue Change' : sub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy') + '</a></div></span>' + btn('save-draft', 'Save Draft', '', 'SubmissionWizard-SaveDraft') + btn('withdraw', 'Withdraw Transaction', '', 'SubmissionWizard-Withdraw')
+        (sub.kind === 'Change' ? '' : '<a data-act="bind-only" id="SubmissionWizard-BindOptions-BindOnly">Bind Only</a>') + '<a data-act="bind-issue" id="SubmissionWizard-BindOptions-Issue">' + (sub.kind === 'Change' ? 'Issue Change' : sub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy') + '</a></div></span>' + btn('save-draft', '<u>S</u>ave Draft', '', 'SubmissionWizard-SaveDraft') + closeOpts
     }
-    var meta = (sub.kind ? sub.kind + ' ' : '') + 'SUB-' + sub.id + ' &nbsp;|&nbsp; ' + esc(IC.acctName(curAcct)) + ' &nbsp;|&nbsp; ' + statusPill(sub.status)
-    return page(sub.kind ? 'policy' : 'account', jobName(sub) + ' - ' + IC.stepNames(sub)[curStep], meta, sideSteps(sub), tb, wizardStep(sub)) + worksheetHtml(sub)
+    var meta = statusPill(sub.status)
+    var first = jobFirst(sub), total = IC.stepNames(sub).length - first
+    var title = IC.stepNames(sub)[curStep] + (curStep <= 6 ? ' (Step ' + (curStep - first + 1) + ' of ' + total + ')' : '')
+    return page(sub.kind ? 'policy' : 'account', title, meta, sideSteps(sub), tb, wizardStep(sub)) + worksheetHtml(sub)
   }
 
   function worksheetHtml(sub) {
@@ -526,6 +606,7 @@
     if (errs.length) { markErrors('sub', errs); say('err', errs.map(function (e) { return e.msg })); render(); return }
     if (curStep >= 8) return
     var nx = curStep + 1
+    flash = null; errPaths = {} // the step passed validation: old messages go away, as in the product
     sub.maxStep = Math.max(sub.maxStep, nx); IC.save()
     go('#/submission/' + sub.id + '/' + nx)
   }
@@ -593,7 +674,8 @@
     inner += (X ? X.panels(p) : '') + documentsPanel(p)
     inner += notesPanel(p, 'policy:' + p.id)
     inner += panel('Transactions', '<table class="gw-lv"><thead><tr><th>When</th><th>Transaction</th><th>By</th></tr></thead><tbody>' + p.history.map(function (h) { return '<tr><td>' + new Date(h.t).toLocaleString() + '</td><td>' + esc(h.what) + '</td><td>' + esc(h.by) + '</td></tr>' }).join('') + '</tbody></table>', true)
-    return page('policy', 'Policy ' + p.number, esc(IC.acctName(a)) + ' | ' + p.status, sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + (X ? X.banners(p) : '') + inner)
+    return page('policy', 'Summary', statusPill(p.status), sideLinks('Policy File', [['Summary', '#/policy/' + p.id], ['Billing', '#/billing/' + p.id], ['Change Policy', '#/policy/' + p.id + '/change'], ['Cancel Policy', '#/policy/' + p.id + '/cancel']], '#/policy/' + p.id) +
+      sideTools([['Notes', 'Notes'], ['Documents', 'Documents'], ['History', 'Transactions']]), tb, (IC.openJob(p) ? '<div class="gw-valres info" id="PolicyFile-OpenJob"><div class="hd">Job in progress</div><ul><li>' + IC.openJob(p).kind + ' SUB-' + IC.openJob(p).id + ' is open. <a data-nav="#/submission/' + IC.openJob(p).id + '/' + IC.openJob(p).maxStep + '">Continue</a></li></ul></div>' : '') + (p.pendingCancel ? '<div class="gw-valres warn" id="PolicyFile-PendingCancel"><div class="hd">Pending cancellation</div><ul><li>A notice of cancellation was sent. The policy cancels on ' + IC.fmtDate(p.pendingCancel.date) + ' unless the past-due amount is paid.</li></ul></div>' : '') + (p.lapse ? '<div class="gw-valres warn"><div class="hd">Lapse in coverage</div><ul><li>Coverage lapsed from ' + IC.fmtDate(p.lapse.from) + ' to ' + IC.fmtDate(p.lapse.to) + '.</li></ul></div>' : '') + (X ? X.banners(p) : '') + inner)
   }
 
   function viewCancel(id) {
@@ -957,6 +1039,7 @@
   // ---------------- render and routing ----------------
   function render() {
     var y = window.scrollY
+    usedPanelIds = {}
     var h = (location.hash || '#/desktop').replace(/^#\//, '').split('/')
     var out
     try {
@@ -1013,11 +1096,20 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.getAttribute && e.target.getAttribute('data-quick')) { quickSearch() }
+    // Alt+/ puts the cursor in the QuickJump box, Escape closes an open menu
+    if (e.altKey && (e.key === '/' || e.code === 'Slash')) { e.preventDefault(); var qj = document.getElementById('TabBar-PolicyNumberSearchItem'); if (qj) qj.focus() }
+    if (e.key === 'Escape' && openMenu) { openMenu = ''; render() }
   })
 
+  // QuickJump: a policy number, a claim number, an account number or a command (Desktop, NewAccount, NewClaim, Search, Billing, Admin)
+  var JUMPS = { DESKTOP: '#/desktop', NEWACCOUNT: '#/account/new', NEWCLAIM: '#/fnol', SEARCH: '#/search', BILLING: '#/billing', ADMIN: '#/admin', ADMINISTRATION: '#/admin' }
   function quickSearch() {
     var v = (document.getElementById('TabBar-PolicyNumberSearchItem').value || '').trim().toUpperCase()
     if (!v) { say('err', ['Enter a policy number to search.']); render(); return }
+    var cmd = v.replace(/[\s_-]/g, '')
+    if (JUMPS[cmd]) { go(JUMPS[cmd]); return }
+    if (/^\d+$/.test(v) && find(db.accounts, +v)) { go('#/account/' + (+v)); return }
+    if (/^SUB-?\d+$/.test(v)) { var js = find(db.submissions, +v.replace(/\D/g, '')); if (js && (js.status === 'Draft' || js.status === 'Quoted')) { go('#/submission/' + js.id + '/' + js.maxStep); return } }
     if (/^CL/.test(v)) { var cl = db.claims.filter(function (x) { return x.number === v })[0]; if (!cl) { say('err', ['No claim was found with number ' + v + '.']); render(); return } go('#/claim/' + cl.id); return }
     var p = db.policies.filter(function (x) { return x.number === v })[0]
     if (!p) { say('err', ['No policy was found with number ' + v + '.']); render(); return }
@@ -1081,6 +1173,9 @@
       case 'uw-approve': sub.approvals[el.getAttribute('data-key')] = user.username; IC.save(); say('info', ['The issue was approved.']); render(); return
       case 'menu-bind': openMenu = openMenu === 'bind' ? '' : 'bind'; render(); return
       case 'menu-actions': openMenu = openMenu === 'actions' ? '' : 'actions'; render(); return
+      case 'menu-close': openMenu = openMenu === 'close' ? '' : 'close'; render(); return
+      case 'menu-side': openMenu = openMenu === 'side' ? '' : 'side'; render(); return
+      case 'scroll-to': var stg = document.getElementById(el.getAttribute('data-target')); if (stg) { stg.scrollIntoView({ block: 'start' }); stg.classList.add('flash-card'); setTimeout(function () { stg.classList.remove('flash-card') }, 1200) } return
       case 'bind-only': openMenu = ''; doBind(false); return
       case 'bind-issue': openMenu = ''; modal = { title: curSub.kind === 'Change' ? 'Issue Change' : curSub.kind === 'Renewal' ? 'Issue Renewal' : 'Issue Policy', body: curSub.kind === 'Change' ? 'Issue this policy change now? The premium change is billed immediately.' : 'Bind and issue this policy now? The policy goes In Force immediately.', okLabel: 'Issue', onOk: function () { doBind(true) } }; render(); return
       case 'issue-pol':
