@@ -12,7 +12,6 @@ import { collection, doc, getDocs, getFirestore, query, serverTimestamp, Timesta
 import { EXTERNAL_KEYS, onLocalChange, readMeta, SYNCED_KEYS, writeMeta } from '../store/local.js'
 import { reloadFromStorage } from '../store/progress.js'
 import { reloadSettings } from '../store/settings.js'
-import { reloadLessons } from '../store/lessons.js'
 import { COLLECTIONS, firebaseConfig } from './config.js'
 import { mergeEntry, sameEntry } from './merge.js'
 import { setStatus } from './status.js'
@@ -55,7 +54,6 @@ function writeSyncState(next) {
 function reloadAll() {
   reloadFromStorage()
   reloadSettings()
-  reloadLessons()
 }
 
 // the Guidewire lab page reads its data once when it loads: tell it to load again

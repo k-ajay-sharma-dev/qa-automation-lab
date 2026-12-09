@@ -72,8 +72,8 @@ export default function DashboardPage() {
                 {solved ? 'Continue' : 'Start'}: {nextUp.title} →
               </Link>
             )}
-            <Link className="btn btn-ghost" to="/lessons">
-              Browse the lessons
+            <Link className="btn btn-ghost" to="/cheatsheets">
+              Open the cheat sheets
             </Link>
             <Link className="btn btn-ghost" to="/practice-site">
               Open the practice site

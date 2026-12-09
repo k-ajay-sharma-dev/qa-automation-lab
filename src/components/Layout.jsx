@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { CATEGORIES } from '../data/categories.js'
-import { lessonsInCategory } from '../data/lessons.js'
 import { problems } from '../data/problems.js'
 import { statusOf, useProgress } from '../store/progress.js'
 import { useSyncStatus } from '../sync/status.js'
@@ -9,6 +8,8 @@ import { useTheme } from '../theme.jsx'
 import NavIcon from './NavIcons.jsx'
 
 const SIDEBAR_KEY = 'qa.sidebar'
+// topics shown under Real-time Labs instead of Labs
+const REALTIME = ['insurance', 'debugging']
 
 export default function Layout({ children }) {
   const { theme, toggle } = useTheme()
@@ -105,6 +106,11 @@ function Sidebar({ collapsed, onToggle, onClose }) {
   }
   const revisit = problems.filter((p) => statusOf(progress[p.id]) === 'revisit').length
 
+  const count = (slug) => (
+    <span className="side-count mono" title={`${counts[slug]?.solved ?? 0} of ${counts[slug]?.total ?? 0} solved`}>
+      {counts[slug]?.solved ?? 0}/{counts[slug]?.total ?? 0}
+    </span>
+  )
   const item = (to, icon, label, extra, end) => (
     <NavLink key={to} to={to} end={end} className="side-link" title={collapsed ? label : undefined}>
       <NavIcon name={icon} />
@@ -123,45 +129,35 @@ function Sidebar({ collapsed, onToggle, onClose }) {
       </div>
       <nav className="sidebar-scroll">
         <div className="side-group">
-          <div className="side-group-title">Study</div>
+          <div className="side-group-title">Learning Path</div>
           {item('/', 'path', 'Learning Path', null, true)}
-          {item('/lessons', 'lessons', 'Lessons')}
           {item('/progress', 'dashboard', 'Progress')}
-          {item('/mock', 'mock', 'Mock Interview')}
           {item('/review', 'review', 'Revisit', revisit > 0 && <span className="side-badge">{revisit}</span>)}
+        </div>
+        <div className="side-group">
+          <div className="side-group-title">Labs</div>
+          {CATEGORIES.filter((c) => !REALTIME.includes(c.slug) && c.slug !== 'interview').map((c) => item(`/${c.slug}`, c.slug, c.label, count(c.slug)))}
+        </div>
+        <div className="side-group">
+          <div className="side-group-title">Real-time Labs</div>
+          {item('/guidewire', 'insurance', 'Guidewire PolicyHub', null, true)}
+          {item('/insurance', 'insurance', 'Guidewire Labs', count('insurance'))}
+          {item('/debugging', 'debugging', 'Debugging Labs', count('debugging'))}
+          {item('/practice-site', 'site', 'Practice Site')}
+          {item('/framework', 'blueprint', 'Framework Blueprint')}
+        </div>
+        <div className="side-group">
+          <div className="side-group-title">Cheat Sheets</div>
+          {item('/cheatsheets', 'cheatsheets', 'Cheat Sheets')}
+        </div>
+        <div className="side-group">
+          <div className="side-group-title">Interview Questions</div>
+          {item('/interview', 'interview', 'Interview Questions', count('interview'))}
+          {item('/mock', 'mock', 'Mock Interview')}
           {item('/flashcards', 'flashcards', 'Flashcards')}
         </div>
         <div className="side-group">
-          <div className="side-group-title">Guidewire Lab</div>
-          {item('/guidewire', 'insurance', 'Lab Home', null, true)}
-          {item('/guidewire/lessons', 'lessons', 'Lessons', <span className="side-count mono">{lessonsInCategory('insurance').length}</span>)}
-          {item(
-            '/insurance',
-            'insurance',
-            'Practice Problems',
-            <span className="side-count mono" title={`${counts.insurance?.solved ?? 0} of ${counts.insurance?.total ?? 0} solved`}>
-              {counts.insurance?.solved ?? 0}/{counts.insurance?.total ?? 0}
-            </span>,
-          )}
-        </div>
-        <div className="side-group">
-          <div className="side-group-title">Practice</div>
-          {CATEGORIES.filter((c) => c.slug !== 'insurance').map((c) =>
-            item(
-              `/${c.slug}`,
-              c.slug,
-              c.label,
-              <span className="side-count mono" title={`${counts[c.slug]?.solved ?? 0} of ${counts[c.slug]?.total ?? 0} solved`}>
-                {counts[c.slug]?.solved ?? 0}/{counts[c.slug]?.total ?? 0}
-              </span>,
-            ),
-          )}
-        </div>
-        <div className="side-group">
           <div className="side-group-title">Tools</div>
-          {item('/practice-site', 'site', 'Practice Site')}
-          {item('/framework', 'blueprint', 'Framework Blueprint')}
-          {item('/cheatsheets', 'cheatsheets', 'Cheat Sheets')}
           {item('/search', 'search', 'Search')}
           {item('/settings', 'settings', 'Settings')}
         </div>

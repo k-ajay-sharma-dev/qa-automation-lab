@@ -13,7 +13,7 @@ export const EXTERNAL_KEYS = [
   'insurecore.clock', // Test Lab time travel
   'insurecore.defects', // seeded defects switched on
 ]
-export const BACKUP_KEYS = ['qa.progress', 'qa.mock.history', 'qa.settings', 'qa.lessons', ...EXTERNAL_KEYS]
+export const BACKUP_KEYS = ['qa.progress', 'qa.mock.history', 'qa.settings', ...EXTERNAL_KEYS]
 export const SYNCED_KEYS = BACKUP_KEYS
 
 const META_KEY = 'qa.sync.meta'
