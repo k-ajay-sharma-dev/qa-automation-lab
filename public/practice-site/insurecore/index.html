@@ -30,6 +30,10 @@
           <code>bill1</code> Billing Clerk - payments, refunds, reinstatement<br>
           <code>locked1</code> locked account (negative test)
         </div>
+        <div class="lg-quick" id="LoginScreen-QuickLogin">
+          <b>Quick log in</b> <span>(training shortcut: one click logs in as that user)</span>
+          <div class="lg-quick-btns"></div>
+        </div>
       </form>
     </div>
   </div>
@@ -42,6 +46,14 @@
       var box = document.getElementById('LoginScreen-LoginDV-ErrorMsg')
       if (!r.ok) { box.textContent = r.msg; box.hidden = false; return }
       location.href = 'app.html#/desktop'
+    })
+    // Quick log in: the lab steps switch roles often; these buttons skip typing (the form above still works for locator practice)
+    var quick = document.querySelector('#LoginScreen-QuickLogin .lg-quick-btns')
+    IC.workUsers().forEach(function (k) {
+      var b = document.createElement('button')
+      b.type = 'button'; b.id = 'LoginScreen-QuickLogin-' + k; b.textContent = k; b.title = 'Log in as ' + k + ' (' + IC.USERS[k].role + ')'
+      b.addEventListener('click', function () { IC.goAs(k) })
+      quick.appendChild(b)
     })
   </script>
 </body>

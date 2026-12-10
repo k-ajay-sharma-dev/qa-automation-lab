@@ -85,6 +85,56 @@
   }
   function glassClaim(db) { return db.claims.filter(function (c) { return c.lossType === 'Glass' && c.number !== 'CL0007001' })[0] || null }
 
+  // ---------- the order of the list: the policy life cycle ----------
+  // 1 policy (every line of business: create, underwrite, change, renew, cancel), 2 billing, 3 claims, 4 automation, 5 API.
+  // A lab says its stage with `stage: 'billing'`; otherwise the lists below decide, and the rest are policy labs.
+  var STAGES = [
+    ['policy', '1. Policy: all lines of business', 'Accounts, quotes and issue for every line of business, underwriting, rating rules, change, renewal, cancellation and policy administration.'],
+    ['billing', '2. Billing', 'Payment plans, invoices, payments, returned payments, refunds, delinquency, reinstatement, write-off and commission.'],
+    ['claims', '3. Claims', 'First notice of loss, exposures, reserves, payments and authority, approvals, closing, reopening, recovery and SIU.'],
+    ['automation', '4. Automation', 'Locators, waits, test data, what to automate and which tests to run again.'],
+    ['api', '5. API', 'The InsureCore REST API: tokens and roles, accounts, submissions, claims, billing and policy jobs.'],
+  ]
+  var STAGE_OF = {
+    billing: ['INS-103', 'INS-105', 'INS-106', 'INS-109', 'INS-304', 'INS-504', 'INS-405', 'INS-406', 'INS-604', 'INS-1206', 'INS-1707', 'INS-1708',
+      'INS-1908', 'INS-1909', 'INS-1910', 'INS-1911', 'INS-1912'],
+    claims: ['INS-102', 'INS-104', 'INS-108', 'INS-502', 'INS-503', 'INS-506', 'INS-403', 'INS-404', 'INS-601', 'INS-602', 'INS-603', 'INS-901', 'INS-902', 'INS-903',
+      'INS-1102', 'INS-1205', 'INS-1404', 'INS-1405', 'INS-1502', 'INS-1504', 'INS-1512', 'INS-1602', 'INS-1604', 'INS-1606', 'INS-1610',
+      'INS-1709', 'INS-1710', 'INS-1711', 'INS-1712', 'INS-1713', 'INS-1714', 'INS-1715', 'INS-1811',
+      'INS-1901', 'INS-1902', 'INS-1903', 'INS-1904', 'INS-1905', 'INS-1906', 'INS-1907'],
+    automation: ['INS-806', 'INS-1103', 'INS-1104', 'INS-1301', 'INS-1302', 'INS-1303'],
+  }
+  function stageOf(l) {
+    if (l.stage) return l.stage
+    if (l.group === 'API testing') return 'api'
+    if (l.group === 'Automation tasks') return 'automation'
+    for (var s in STAGE_OF) if (STAGE_OF[s].indexOf(l.key) >= 0) return s
+    return 'policy'
+  }
+  // the group shown under a stage: a mixed group keeps its name, the old "Claims and billing" is split by the stage
+  // policy stage: one group per line of business ("Cyber: quote ..." goes under Cyber), so a line's quote, change, renewal and cancel sit together
+  var LOB_GROUPS = {}
+  function groupOf(l) {
+    if (l.group === 'Claims and billing') return stageOf(l) === 'billing' ? 'Billing operations' : 'Claims operations'
+    if (stageOf(l) === 'claims' && (l.group === 'Policy administration' || l.group === 'Documents and queues')) return 'Claims operations' // reinsurance recovery, claim work queues
+    if (l.group === 'Homeowners') { LOB_GROUPS.Homeowners = 1; return stageOf(l) === 'policy' ? 'Homeowners' : 'Lines of business' }
+    if (stageOf(l) === 'policy' && l.group === 'Lines of business') {
+      var m = /^([A-Z][A-Za-z' ]+):/.exec(l.title), g = m ? m[1] : l.group
+      LOB_GROUPS[g] = 1
+      return g
+    }
+    return l.group
+  }
+  // inside a stage: the plain business groups first, then the deeper practice (edge cases, hunts, incidents)
+  var GROUP_RANK = ['Policy', 'Homeowners', 'Lines of business', 'Policy life cycle', 'Policy administration', 'Accounts and work lists', 'Documents and queues',
+    'Billing', 'Billing operations', 'Claims', 'Claims rules', 'Claims operations', 'Real work days', 'Testing technique', 'Validation and rules', 'Policy edge cases',
+    'Edge cases', 'Defect hunts', 'Defect hunts II', 'Production support', 'Automation tasks', 'Test thinking', 'API testing']
+  function rank(g, stage) {
+    if (stage !== 'policy' && g === 'Lines of business') return GROUP_RANK.indexOf('Real work days') - 0.5 // billing and claims: the core groups first, then the same work per line
+    if (LOB_GROUPS[g]) g = 'Lines of business'
+    var i = GROUP_RANK.indexOf(g); return i < 0 ? 99 : i
+  }
+
   // ---------- progress ----------
   // { id, started, done: {i: true}, answers: {i: n}, resolved }
   var prog = jget(KEY, null)
@@ -117,8 +167,9 @@
 
   function render() {
     var scroll = ($g.querySelector('.lg-body') || {}).scrollTop || 0
+    // the lab may live in a file that loads after this one: until it is known show the list, without remembering that choice
     var known = !!(prog && labOf(prog.id))
-    if (prog && !known) ui.list = true
+    var showList = !prog || ui.list || !known
     document.body.classList.toggle('lab-on', !ui.collapsed)
     if (ui.collapsed) {
       var n = known ? labOf(prog.id).steps.filter(function (s, i) { return prog.done[i] }).length : 0
@@ -127,25 +178,35 @@
       return
     }
     $g.className = ''
-    var html = '<div class="lg-head"><b>Insurance Lab</b><span class="sp"></span>' + (known && !ui.list ? '<a data-lab="list">All labs</a>' : '') + '<a data-lab="toggle" id="LabGuide-close">Hide</a></div><div class="lg-body">'
-    html += (!prog || ui.list) ? listHtml() : labHtml(labOf(prog.id))
+    var html = '<div class="lg-head"><b>Insurance Lab</b><span class="sp"></span>' + (!showList ? '<a data-lab="list">All labs</a>' : '') + '<a data-lab="toggle" id="LabGuide-close">Hide</a></div><div class="lg-body">'
+    html += showList ? listHtml() : labHtml(labOf(prog.id))
     $g.innerHTML = html + '</div>'
     var b = $g.querySelector('.lg-body'); if (b) b.scrollTop = scroll
   }
 
   function listHtml() {
-    var sv = solved(), groups = []
-    allLabs().forEach(function (l) { if (groups.indexOf(l.group) < 0) groups.push(l.group) })
-    var h = '<p class="lg-dim">Each lab is a work ticket. The steps are its sub-tasks: do them in the application and they tick by themselves. There is no timer. Starting a lab restores the sample data and turns the seeded defects off.</p>'
-    groups.forEach(function (g) {
-      var inGroup = allLabs().filter(function (l) { return l.group === g }), nDone = inGroup.filter(function (l) { return sv[l.id] }).length
-      var isOpen = ui.groups[g] != null ? ui.groups[g] : (prog && inGroup.some(function (l) { return l.id === prog.id })) || groups.length <= 3
-      h += '<h4 class="lg-group"><button type="button" data-lab="group" data-g="' + esc(g) + '">' + (isOpen ? '&#9662; ' : '&#9656; ') + esc(g) + ' <span class="lg-dim">' + nDone + '/' + inGroup.length + '</span></button></h4>'
-      if (!isOpen) return
-      inGroup.forEach(function (l) {
+    var sv = solved(), labs = allLabs()
+    var h = '<p class="lg-dim">Each lab is a work ticket. The steps are its sub-tasks: do them in the application and they tick by themselves. There is no timer. Starting a lab restores the sample data and turns the seeded defects off. ' +
+      'The labs follow the policy life cycle: policy, billing, claims, then automation and API. When a step says to log in as another user, use <b>Switch User</b> at the top right or the switch button in the step.</p>'
+    STAGES.forEach(function (st) {
+      var inStage = labs.filter(function (l) { return stageOf(l) === st[0] })
+      if (!inStage.length) return
+      var groups = []
+      inStage.forEach(function (l) { if (groups.indexOf(groupOf(l)) < 0) groups.push(groupOf(l)) })
+      groups.sort(function (a, b) { return rank(a, st[0]) - rank(b, st[0]) })
+      var sDone = inStage.filter(function (l) { return sv[l.id] }).length
+      h += '<h3 class="lg-stage" id="LabGuide-stage-' + st[0] + '">' + esc(st[1]) + ' <span class="lg-dim">' + sDone + '/' + inStage.length + '</span></h3><p class="lg-dim lg-stage-what">' + esc(st[2]) + '</p>'
+      groups.forEach(function (g) {
+        var gk = st[0] + '|' + g
+        var inGroup = inStage.filter(function (l) { return groupOf(l) === g }), nDone = inGroup.filter(function (l) { return sv[l.id] }).length
+        var isOpen = ui.groups[gk] != null ? ui.groups[gk] : !!(prog && inGroup.some(function (l) { return l.id === prog.id }))
+        h += '<h4 class="lg-group"><button type="button" data-lab="group" data-g="' + esc(gk) + '">' + (isOpen ? '&#9662; ' : '&#9656; ') + esc(g) + ' <span class="lg-dim">' + nDone + '/' + inGroup.length + '</span></button></h4>'
+        if (!isOpen) return
+        inGroup.forEach(function (l) {
         var cur = prog && prog.id === l.id
         h += '<div class="lg-card"><div><span class="lg-key">' + l.key + '</span> ' + (sv[l.id] ? '<span class="lg-pill ok">Done</span>' : cur ? '<span class="lg-pill wip">In progress</span>' : '') + '</div><b>' + esc(l.title) + '</b><div class="lg-dim">' + l.steps.length + ' sub-tasks, user <code>' + l.user + '</code></div>' +
           '<button type="button" class="gw-btn sm" data-lab="' + (cur ? 'resume' : 'start') + '" data-id="' + l.id + '" id="LabGuide-' + l.id + '">' + (cur ? 'Continue' : sv[l.id] ? 'Do it again' : 'Start') + '</button></div>'
+        })
       })
     })
     return h
@@ -160,7 +221,7 @@
       '<div class="lg-bar" role="progressbar" aria-valuemin="0" aria-valuemax="' + total + '" aria-valuenow="' + n + '"><i style="width:' + (n / total * 100) + '%"></i></div><div class="lg-dim" id="LabGuide-count">' + n + ' of ' + total + ' sub-tasks done</div>'
     if (!prog.started) h += '<p class="lg-note">Move the ticket to In Progress first: no sub-task counts before that.</p><button type="button" class="gw-btn primary sm" data-lab="begin" id="LabGuide-begin">Start work</button>'
     else if (allDone && !prog.resolved) h += '<p class="lg-note">All sub-tasks are done. Close the ticket.</p><button type="button" class="gw-btn primary sm" data-lab="resolve" id="LabGuide-resolve">Move to Done</button>'
-    h += ' <button type="button" class="gw-btn sm" data-lab="restart" id="LabGuide-restart">Restart lab</button></div>'
+    h += ' <button type="button" class="gw-btn sm" data-lab="restart" id="LabGuide-restart">Restart lab</button>' + whoHtml() + '</div>'
     if (prog.resolved) h += '<div class="lg-solved" role="status"><b>Lab solved</b><p>' + esc(lab.why) + '</p></div>'
     h += '<ol class="lg-steps">'
     lab.steps.forEach(function (st, i) {
@@ -176,11 +237,33 @@
           var a2 = prog.answers[i]
           if (a2 !== undefined) h += '<p class="' + (a2 === st.right ? 'lg-good' : 'lg-bad') + '">' + (a2 === st.right ? esc(st.reason) : 'Not this one. Think again and choose another.') + '</p>'
           h += '</div>'
-        } else h += '<div class="lg-step"><p>' + st.how + '</p></div>'
+        } else h += '<div class="lg-step"><p>' + st.how + '</p>' + (done ? '' : stepSwitchHtml(st, lab)) + '</div>'
       }
       h += '</li>'
     })
     return h + '</ol>'
+  }
+
+  // ---------- switching user while doing a lab ----------
+  // the signed-in user, and one button per training user: a click is Log Out + Log In as that user
+  function whoHtml() {
+    var u = IC.currentUser()
+    var h = '<div class="lg-who" id="LabGuide-who"><span>Signed in as ' + (u ? '<b>' + esc(u.username) + '</b> (' + esc(u.role) + ')' : '<b>nobody</b>') + '. Switch to:</span><span class="lg-who-btns">'
+    IC.workUsers().forEach(function (k) {
+      var me = u && u.username === k
+      h += '<button type="button" class="gw-btn sm' + (me ? ' on' : '') + '" data-lab="as" data-u="' + k + '" id="LabGuide-as-' + k + '" title="' + esc(IC.USERS[k].role) + '"' + (me ? ' disabled' : '') + '>' + k + '</button>'
+    })
+    return h + '</span></div>'
+  }
+  // a step that names another training user (Log in as <code>uw1</code>) gets a button that does the switch
+  function stepSwitchHtml(st, lab) {
+    var u = IC.currentUser(), seen = {}, h = ''
+    if (stageOf(lab) === 'api' || !/log (in|out|on)/i.test(st.how || '')) return '' // API logins are requests, not screens
+    String(st.how || '').replace(/<code>([a-z]+\d)<\/code>/g, function (m, k) {
+      if (IC.USERS[k] && !IC.USERS[k].locked && !seen[k] && !(u && u.username === k)) { seen[k] = 1; h += '<button type="button" class="gw-btn primary sm" data-lab="as" data-u="' + k + '" id="LabGuide-step-as-' + k + '">Log out and log in as ' + k + '</button> ' }
+      return m
+    })
+    return h ? '<div class="lg-step-as">' + h + '</div>' : ''
   }
 
   // ---------- actions ----------
@@ -205,7 +288,8 @@
     e.preventDefault()
     if (act === 'toggle') ui.collapsed = !ui.collapsed
     else if (act === 'list') ui.list = true
-    else if (act === 'group') { var gn = el.getAttribute('data-g'), cur0 = ui.groups[gn]; if (cur0 == null) { var inG = allLabs().filter(function (l) { return l.group === gn }); cur0 = (prog && inG.some(function (l) { return l.id === prog.id })) || false }; ui.groups[gn] = !cur0 }
+    else if (act === 'group') { var gn = el.getAttribute('data-g'), cur0 = ui.groups[gn]; if (cur0 == null) { var inG = allLabs().filter(function (l) { return stageOf(l) + '|' + groupOf(l) === gn }); cur0 = !!(prog && inG.some(function (l) { return l.id === prog.id })) }; ui.groups[gn] = !cur0 }
+    else if (act === 'as') { IC.goAs(el.getAttribute('data-u')); return }
     else if (act === 'resume') ui.list = false
     else if (act === 'start') { startLab(el.getAttribute('data-id')); return }
     else if (act === 'restart') { startLab(prog.id); return }
@@ -215,6 +299,8 @@
     render()
   })
 
-  window.ICLab = { refresh: function () { evaluate(); render() }, labs: allLabs }
+  window.ICLab = { refresh: function () { evaluate(); render() }, labs: allLabs, stageOf: stageOf, groupOf: groupOf }
   evaluate(); render()
+  // the other lab files load after this one: show the ticket again once they are all there
+  window.addEventListener('DOMContentLoaded', function () { evaluate(); render() })
 })()

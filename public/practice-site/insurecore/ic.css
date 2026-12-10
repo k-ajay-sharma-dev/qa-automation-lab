@@ -21,6 +21,10 @@ h1, h2, h3 { margin: 0; font-weight: 600; }
 .lg-msg { background: #fdeaea; border: 1px solid #e3a3a3; color: #8a1f1f; padding: 8px 10px; margin-top: 4px; }
 .lg-hint { font-size: 11px; color: #5b6b7b; margin-top: 16px; padding-top: 12px; border-top: 1px dashed #c4ccd5; line-height: 1.7; }
 .lg-hint code { background: #eef2f6; padding: 0 4px; }
+.lg-quick { font-size: 11px; color: #5b6b7b; margin-top: 12px; padding-top: 10px; border-top: 1px dashed #c4ccd5; }
+.lg-quick-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.lg-quick-btns button { font: 12px/1 monospace; padding: 5px 9px; border: 1px solid #9fb3c8; border-radius: 3px; background: #f4f8fc; color: #0a4f86; cursor: pointer; }
+.lg-quick-btns button:hover { background: #e2eef9; }
 
 /* ---------- application shell: the five common areas of a PolicyCenter screen ----------
    1 Screen Area (title, toolbar, cards)  2 Sidebar (Actions + menu links)  3 Tab Bar  4 Info Bar  5 Workspace (worksheet) */
@@ -57,8 +61,11 @@ a { color: #0a6fb8; }
 .gw-tabbar .user { display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 12px; color: #555; white-space: nowrap; }
 .gw-tabbar .user:before { content: "\2699"; font-size: 18px; color: #666; }
 .gw-tabbar .user a { color: #0a6fb8; margin-left: 6px; cursor: pointer; }
+.gw-tabbar .user select { font-size: 12px; height: 24px; border: 1px solid transparent; border-radius: 2px; background: transparent; color: #555; max-width: 200px; cursor: pointer; }
+.gw-tabbar .user select:hover, .gw-tabbar .user select:focus { border-color: #b9c4cf; background: #fff; }
+@media (max-width: 1700px) { .gw-tabbar .user select { max-width: 115px; } }
 
-@media (max-width: 1400px) { .gw-tabbar .env { padding: 0 8px; font-size: 12px; } .gw-tabbar .user { font-size: 0; gap: 0; } .gw-tabbar .user a { font-size: 12px; } .gw-tabbar .logo { margin-right: 12px; } }
+@media (max-width: 1400px) { .gw-tabbar .env { padding: 0 8px; font-size: 12px; } .gw-tabbar .user { font-size: 0; gap: 0; } .gw-tabbar .user a, .gw-tabbar .user select { font-size: 12px; } .gw-tabbar .logo { margin-right: 12px; } }
 @media (max-width: 1200px) { .gw-tabbar .env { display: none; } }
 .gw-tabbar { overflow: visible; min-width: 0; }
 
@@ -252,4 +259,9 @@ body.lab-on .ws-dock { right: 350px; }
 .lg-opt { display: block; padding: 3px 6px; border: 1px solid #d3dbe4; border-radius: 3px; margin: 3px 0; cursor: pointer; } .lg-opt.right { background: #e3f4e8; border-color: #8cc9a1; } .lg-opt.wrong { background: #fbe9e9; border-color: #e3a3a3; }
 .lg-good { color: #1d5f3a; } .lg-bad { color: #8a1f1f; }
 .lg-step code, .lg-ticket code, .lg-card code { background: #eef2f6; padding: 0 3px; }
+.lg-stage { margin: 16px 0 2px; padding: 5px 8px; font-size: 13px; color: #fff; background: #1f4f7b; border-radius: 3px; } .lg-stage .lg-dim { color: #cfe0f0; }
+.lg-stage-what { margin: 2px 0 4px; }
+.lg-who { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #c3ccd6; } .lg-who-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.lg-who-btns .gw-btn.on { opacity: .55; cursor: default; }
+.lg-step-as { margin-top: 6px; }
 .lg-group { margin: 10px 0 4px; } .lg-group button { background: none; border: 0; padding: 4px 0; font: inherit; font-weight: 700; color: #1f4f7b; cursor: pointer; text-align: left; width: 100%; }

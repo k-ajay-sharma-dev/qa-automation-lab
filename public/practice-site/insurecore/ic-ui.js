@@ -142,7 +142,7 @@
       '<span class="env" id="TabBar-Env">Env: training</span><span class="env' + (IC.clockOffset() ? ' shifted' : '') + '"' + (IC.clockOffset() ? ' id="TabBar-BillingDate"' : '') + '>SystemDate: ' + sysDate + '</span><span class="sp"></span>' +
       '<span class="quick"><input type="text" id="TabBar-PolicyNumberSearchItem" placeholder="Go to (Alt+/)" title="QuickJump: a policy number, a claim number, an account number, or Desktop, NewAccount, NewClaim, Search, Billing" data-quick="1"><a class="qj-go" data-act="quick-search" id="TabBar-PolicyNumberSearchItem-go" title="Go">&#9654;</a></span>' +
       '<span class="unsaved" title="Unsaved work: none">&#128427;</span>' +
-      '<span class="user" id="TabBar-UserInfo" title="Options">' + esc(user.name) + ' (' + esc(user.role) + ')<a data-act="logout" id="TabBar-Logout">Log Out</a></span></div>' +
+      '<span class="user" id="TabBar-UserInfo" title="Options">' + switchUserHtml() + '<a data-act="logout" id="TabBar-Logout">Log Out</a></span></div>' +
       infoBar() + inner + labHtml() + (modal ? modalHtml() : '')
   }
 
@@ -1115,6 +1115,17 @@
     if (!p) { say('err', ['No policy was found with number ' + v + '.']); render(); return }
     go('#/policy/' + p.id)
   }
+
+  // Switch User: the signed-in user, and a list to log out and in as another training user without the login page
+  // (lab steps change roles often). The first option is the current user; picking another one switches.
+  function switchUserHtml() {
+    return '<select id="TabBar-SwitchUser" aria-label="Signed in as ' + esc(user.name) + '. Switch User" title="Switch User: log in as another training user">' +
+      '<option value="" id="TabBar-UserName">' + esc(user.name) + ' (' + esc(user.role) + ')</option><optgroup label="Switch User to">' +
+      IC.workUsers().filter(function (k) { return k !== user.username }).map(function (k) { return '<option value="' + k + '">' + k + ' - ' + esc(IC.USERS[k].role) + '</option>' }).join('') + '</optgroup></select>'
+  }
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'TabBar-SwitchUser' && e.target.value) IC.goAs(e.target.value)
+  })
 
   document.addEventListener('click', function (e) {
     var nav = e.target.closest && e.target.closest('[data-nav]')

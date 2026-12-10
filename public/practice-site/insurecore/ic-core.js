@@ -106,6 +106,17 @@ var IC = (function () {
     return { ok: true, user: user }
   }
   function logout() { safeDel(USER_KEY) }
+  // Training shortcut: log out and log in as another training user in one click (the same as Log Out + Log In)
+  function switchUser(u) { var rec = USERS[u]; if (!rec) return { ok: false, msg: 'Unknown user ' + u + '.' }; logout(); return login(u, rec.pw) }
+  // the users a lab can switch to (the locked account is a negative test, not a work user)
+  function workUsers() { return Object.keys(USERS).filter(function (k) { return !USERS[k].locked }) }
+  // switch, then open the application again as that user (the screens read the user once, at load)
+  function goAs(u) {
+    var r = switchUser(u)
+    if (!r.ok) return r
+    if (/app\.html$/.test(location.pathname)) { history.replaceState(null, '', 'app.html#/desktop'); location.reload() } else location.href = 'app.html#/desktop'
+    return r
+  }
 
   // ---------------- database ----------------
   var db = null
@@ -960,7 +971,7 @@ var IC = (function () {
     validateReserve: validateReserve, paymentCalc: paymentCalc, validatePayment: validatePayment, paymentRoute: paymentRoute, addPayment: addPayment, decidePayment: decidePayment, closeClaimCheck: closeClaimCheck,
     USERS: USERS, STATES: STATES, LIABILITY: LIABILITY, COLL: COLL, COMP: COMP, STEPS: STEPS, DEFECTS: DEFECTS,
     enabled: enabled, setDefects: setDefects, def: def, mysteryPick: mysteryPick,
-    currentUser: currentUser, login: login, logout: logout,
+    currentUser: currentUser, login: login, logout: logout, switchUser: switchUser, workUsers: workUsers, goAs: goAs,
     load: load, save: save, reset: reset, nextId: nextId, blankSub: blankSub, policyFromSub: policyFromSub,
     today: today, addDays: addDays, addMonths: addMonths, daysBetween: daysBetween, parseDate: parseDate, fmtDate: fmtDate, money: money,
     ageOn: ageOn, acctName: acctName, rate: rate, uwIssues: uwIssues, validate: validate, validateAll: validateAll, cancelQuote: cancelQuote,

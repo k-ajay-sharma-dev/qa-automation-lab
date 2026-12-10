@@ -52,7 +52,8 @@ function GuidewireLab() {
           <div className="site-note small">
             <strong style={{ display: "block" }}>Labs and test users</strong>
             <span className="muted">
-              Over 60 lab tickets in groups: policy, claims, billing, life cycle, validation, edge cases, real work days, production support, defect hunts, REST API, test thinking and automation tasks. Open a group in the guide and start a ticket. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123). The purple Test Lab button resets the
+              Over 130 lab tickets in the order of the policy life cycle: 1. policy for every line of business, 2. billing, 3. claims, 4. automation, 5. API. Open a group in the guide and start a ticket. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123).
+              When a step changes role, use Quick log in on the login page, Switch User at the top right, or the switch button in the step. The purple Test Lab button resets the
               data, moves the billing date and switches seeded defects on.
             </span>
           </div>
