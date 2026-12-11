@@ -261,6 +261,8 @@ body.lab-on .ws-dock { right: 350px; }
 .lg-step code, .lg-ticket code, .lg-card code { background: #eef2f6; padding: 0 3px; }
 .lg-stage { margin: 16px 0 2px; padding: 5px 8px; font-size: 13px; color: #fff; background: #1f4f7b; border-radius: 3px; } .lg-stage .lg-dim { color: #cfe0f0; }
 .lg-stage-what { margin: 2px 0 4px; }
+.lg-phase { margin: 8px 0 3px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #5b6b7b; }
+.lg-tag { font-size: 10px; color: #5b6b7b; background: #eef2f6; border-radius: 2px; padding: 0 4px; }
 .lg-who { margin-top: 8px; padding-top: 6px; border-top: 1px dashed #c3ccd6; } .lg-who-btns { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .lg-who-btns .gw-btn.on { opacity: .55; cursor: default; }
 .lg-step-as { margin-top: 6px; }

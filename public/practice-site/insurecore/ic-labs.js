@@ -92,7 +92,7 @@
     ['policy', '1. Policy: all lines of business', 'Accounts, quotes and issue for every line of business, underwriting, rating rules, change, renewal, cancellation and policy administration.'],
     ['billing', '2. Billing', 'Payment plans, invoices, payments, returned payments, refunds, delinquency, reinstatement, write-off and commission.'],
     ['claims', '3. Claims', 'First notice of loss, exposures, reserves, payments and authority, approvals, closing, reopening, recovery and SIU.'],
-    ['automation', '4. Automation', 'Locators, waits, test data, what to automate and which tests to run again.'],
+    ['automation', '4. Automation', 'A real Selenium + Java + Cucumber framework (folder automation/insurecore-selenium-cucumber): run it, then automate real-time scenarios of each line. Then locators, waits, test data and what to automate.'],
     ['api', '5. API', 'The InsureCore REST API: tokens and roles, accounts, submissions, claims, billing and policy jobs.'],
   ]
   var STAGE_OF = {
@@ -111,29 +111,69 @@
     for (var s in STAGE_OF) if (STAGE_OF[s].indexOf(l.key) >= 0) return s
     return 'policy'
   }
-  // the group shown under a stage: a mixed group keeps its name, the old "Claims and billing" is split by the stage
-  // policy stage: one group per line of business ("Cyber: quote ..." goes under Cyber), so a line's quote, change, renewal and cancel sit together
-  var LOB_GROUPS = {}
-  function groupOf(l) {
-    if (l.group === 'Claims and billing') return stageOf(l) === 'billing' ? 'Billing operations' : 'Claims operations'
-    if (stageOf(l) === 'claims' && (l.group === 'Policy administration' || l.group === 'Documents and queues')) return 'Claims operations' // reinsurance recovery, claim work queues
-    if (l.group === 'Homeowners') { LOB_GROUPS.Homeowners = 1; return stageOf(l) === 'policy' ? 'Homeowners' : 'Lines of business' }
-    if (stageOf(l) === 'policy' && l.group === 'Lines of business') {
-      var m = /^([A-Z][A-Za-z' ]+):/.exec(l.title), g = m ? m[1] : l.group
-      LOB_GROUPS[g] = 1
-      return g
-    }
-    return l.group
+  // ---------- inside Policy, Billing and Claims: one group per line of business ----------
+  // Guidewire codes; personal lines first, then commercial. "Cyber: quote ..." belongs to Cyber by its title;
+  // a lab without a line in its title works on the Personal Auto sample policy PA0005001, except the ones listed here.
+  var LOBS = [
+    ['PA', 'Personal Auto'], ['HO', 'Homeowners'], ['DF', 'Dwelling Fire'], ['PUP', 'Personal Umbrella'],
+    ['CA', 'Commercial Auto'], ['CP', 'Commercial Property'], ['GL', 'General Liability'], ['WC', "Workers' Compensation"],
+    ['BOP', 'Businessowners'], ['CU', 'Commercial Umbrella'], ['IM', 'Inland Marine'], ['PL', 'Professional Liability'], ['CY', 'Cyber'],
+    ['ALL', 'All lines (cross-line)'],
+  ]
+  var LOB_OF = { 'INS-1807': 'WC', 'INS-1808': 'WC', 'INS-301': 'ALL', 'INS-801': 'ALL', 'INS-804': 'ALL', 'INS-805': 'ALL', 'INS-1715': 'ALL' }
+  function lobOf(l) {
+    if (l.lob) return l.lob
+    if (LOB_OF[l.key]) return LOB_OF[l.key]
+    if (l.group === 'Homeowners') return 'HO'
+    var m = /^([A-Z][A-Za-z' ]+):/.exec(l.title)
+    if (m) for (var i = 0; i < LOBS.length; i++) if (LOBS[i][1] === m[1]) return LOBS[i][0]
+    return 'PA'
   }
-  // inside a stage: the plain business groups first, then the deeper practice (edge cases, hunts, incidents)
-  var GROUP_RANK = ['Policy', 'Homeowners', 'Lines of business', 'Policy life cycle', 'Policy administration', 'Accounts and work lists', 'Documents and queues',
-    'Billing', 'Billing operations', 'Claims', 'Claims rules', 'Claims operations', 'Real work days', 'Testing technique', 'Validation and rules', 'Policy edge cases',
-    'Edge cases', 'Defect hunts', 'Defect hunts II', 'Production support', 'Automation tasks', 'Test thinking', 'API testing']
-  function rank(g, stage) {
-    if (stage !== 'policy' && g === 'Lines of business') return GROUP_RANK.indexOf('Real work days') - 0.5 // billing and claims: the core groups first, then the same work per line
-    if (LOB_GROUPS[g]) g = 'Lines of business'
-    var i = GROUP_RANK.indexOf(g); return i < 0 ? 99 : i
+  function lobName(code) { for (var i = 0; i < LOBS.length; i++) if (LOBS[i][0] === code) return code === 'ALL' ? LOBS[i][1] : code + ' - ' + LOBS[i][1]; return code }
+  function byLob(stage) { return stage === 'policy' || stage === 'billing' || stage === 'claims' }
+  function groupOf(l) { return byLob(stageOf(l)) ? lobName(lobOf(l)) : l.group }
+  function rank(g) { for (var i = 0; i < LOBS.length; i++) if (lobName(LOBS[i][0]) === g) return i; return g === 'Selenium + Java + Cucumber framework' ? 49 : g === 'Automation tasks' ? 50 : 60 }
+
+  // ---------- inside a line: the steps of the life of a policy (quote and issue first, then change, renewal, cancel) ----------
+  var PHASES = {
+    policy: [
+      ['practice', 'Defect hunts and support incidents', /defect hunt|support incident/i],
+      ['uw', 'Underwriting', /underwrit|risky|DUI/i],
+      ['change', 'Policy change', /mid-term|middle of the term|second car|payroll grows|add and drop|third vehicle|producer code/i],
+      ['nonrenew', 'Non-renewal', /non-renewal/i],
+      ['renew', 'Renewal', /renew/i],
+      ['cancel', 'Cancellation, rescind and rewrite', /cancel|rescind|rewrite|withdraw/i],
+      ['audit', 'Premium audit', /audit/i],
+      ['reins', 'Reinsurance', /reinsurance|cession/i],
+      ['quote', 'Quote and issue', /./],
+    ],
+    billing: [
+      ['practice', 'Defect hunts and support incidents', /defect hunt|support incident/i],
+      ['other', 'Producer commission', /commission/i],
+      ['plan', 'Payment plans', /plan|schedule/i],
+      ['delinq', 'Delinquency, cancellation and reinstatement', /late payer|non-payment|nobody pays|collection|write-off|reinstat/i],
+      ['pay', 'Payments, returned payments and refunds', /./],
+    ],
+    claims: [
+      ['practice', 'Defect hunts and support incidents', /defect hunt|support incident/i],
+      ['recover', 'Recovery: subrogation, salvage, reinsurance', /subrogation|salvage|reinsurance|recover/i],
+      ['special', 'SIU, litigation, vendors and activities', /SIU|litigation|vendor|activities|work queues|supervisor's morning/i],
+      ['close', 'Closing and reopening', /clos|reopen/i],
+      ['fnol', 'New claim, reserves and payments', /./],
+    ],
   }
+  var PHASE_KEY = { 'INS-205': 'quote', 'INS-606': 'quote', 'INS-1704': 'change' } // where the title words point the wrong way
+  function phaseOf(l) {
+    var list = PHASES[stageOf(l)]
+    if (!list) return null
+    var k = l.phase || PHASE_KEY[l.key]
+    if (k) for (var j = 0; j < list.length; j++) if (list[j][0] === k) return list[j]
+    for (var i = 0; i < list.length; i++) if (list[i][2].test(l.title)) return list[i]
+    return list[list.length - 1]
+  }
+  // the order of the phases inside a line, as the work happens
+  var PHASE_ORDER = ['quote', 'uw', 'change', 'renew', 'nonrenew', 'cancel', 'audit', 'reins', 'plan', 'pay', 'delinq', 'other', 'fnol', 'close', 'special', 'recover', 'automate', 'practice']
+  function phaseRank(l) { var p = phaseOf(l); return p ? PHASE_ORDER.indexOf(p[0]) : 0 }
 
   // ---------- progress ----------
   // { id, started, done: {i: true}, answers: {i: n}, resolved }
@@ -165,6 +205,7 @@
   $g.id = 'lab-guide'; $g.setAttribute('aria-label', 'Insurance Lab guide')
   document.body.appendChild($g)
 
+  var lastHtml = ''
   function render() {
     var scroll = ($g.querySelector('.lg-body') || {}).scrollTop || 0
     // the lab may live in a file that loads after this one: until it is known show the list, without remembering that choice
@@ -174,13 +215,18 @@
     if (ui.collapsed) {
       var n = known ? labOf(prog.id).steps.filter(function (s, i) { return prog.done[i] }).length : 0
       $g.className = 'min'
+      lastHtml = ''
       $g.innerHTML = '<button type="button" class="lg-tab" data-lab="toggle" id="LabGuide-open">' + (known ? esc(labOf(prog.id).key) + ' &nbsp;' + n + '/' + labOf(prog.id).steps.length : 'Insurance Labs') + '</button>'
       return
     }
     $g.className = ''
     var html = '<div class="lg-head"><b>Insurance Lab</b><span class="sp"></span>' + (!showList ? '<a data-lab="list">All labs</a>' : '') + '<a data-lab="toggle" id="LabGuide-close">Hide</a></div><div class="lg-body">'
     html += showList ? listHtml() : labHtml(labOf(prog.id))
-    $g.innerHTML = html + '</div>'
+    html += '</div>'
+    // the application refreshes the guide after each of its own renders: rebuild the panel only when it changed
+    if (html === lastHtml && $g.className === '') return
+    lastHtml = html
+    $g.innerHTML = html
     var b = $g.querySelector('.lg-body'); if (b) b.scrollTop = scroll
   }
 
@@ -193,7 +239,7 @@
       if (!inStage.length) return
       var groups = []
       inStage.forEach(function (l) { if (groups.indexOf(groupOf(l)) < 0) groups.push(groupOf(l)) })
-      groups.sort(function (a, b) { return rank(a, st[0]) - rank(b, st[0]) })
+      groups.sort(function (a, b) { return rank(a) - rank(b) })
       var sDone = inStage.filter(function (l) { return sv[l.id] }).length
       h += '<h3 class="lg-stage" id="LabGuide-stage-' + st[0] + '">' + esc(st[1]) + ' <span class="lg-dim">' + sDone + '/' + inStage.length + '</span></h3><p class="lg-dim lg-stage-what">' + esc(st[2]) + '</p>'
       groups.forEach(function (g) {
@@ -202,9 +248,13 @@
         var isOpen = ui.groups[gk] != null ? ui.groups[gk] : !!(prog && inGroup.some(function (l) { return l.id === prog.id }))
         h += '<h4 class="lg-group"><button type="button" data-lab="group" data-g="' + esc(gk) + '">' + (isOpen ? '&#9662; ' : '&#9656; ') + esc(g) + ' <span class="lg-dim">' + nDone + '/' + inGroup.length + '</span></button></h4>'
         if (!isOpen) return
+        // within a line: by phase of the policy life (stable: the same phase keeps the order of the files)
+        inGroup = inGroup.map(function (l, i) { return [l, i] }).sort(function (a, b) { return phaseRank(a[0]) - phaseRank(b[0]) || a[1] - b[1] }).map(function (x) { return x[0] })
+        var lastPhase = ''
         inGroup.forEach(function (l) {
-        var cur = prog && prog.id === l.id
-        h += '<div class="lg-card"><div><span class="lg-key">' + l.key + '</span> ' + (sv[l.id] ? '<span class="lg-pill ok">Done</span>' : cur ? '<span class="lg-pill wip">In progress</span>' : '') + '</div><b>' + esc(l.title) + '</b><div class="lg-dim">' + l.steps.length + ' sub-tasks, user <code>' + l.user + '</code></div>' +
+        var cur = prog && prog.id === l.id, ph = byLob(st[0]) ? phaseOf(l) : null
+        if (ph && ph[0] !== lastPhase) { lastPhase = ph[0]; h += '<h5 class="lg-phase">' + esc(ph[1]) + '</h5>' }
+        h += '<div class="lg-card"><div><span class="lg-key">' + l.key + '</span> ' + (sv[l.id] ? '<span class="lg-pill ok">Done</span>' : cur ? '<span class="lg-pill wip">In progress</span>' : '') + (ph ? ' <span class="lg-tag">' + esc(l.group) + '</span>' : '') + '</div><b>' + esc(l.title) + '</b><div class="lg-dim">' + l.steps.length + ' sub-tasks, user <code>' + l.user + '</code></div>' +
           '<button type="button" class="gw-btn sm" data-lab="' + (cur ? 'resume' : 'start') + '" data-id="' + l.id + '" id="LabGuide-' + l.id + '">' + (cur ? 'Continue' : sv[l.id] ? 'Do it again' : 'Start') + '</button></div>'
         })
       })
@@ -299,7 +349,7 @@
     render()
   })
 
-  window.ICLab = { refresh: function () { evaluate(); render() }, labs: allLabs, stageOf: stageOf, groupOf: groupOf }
+  window.ICLab = { refresh: function () { evaluate(); render() }, labs: allLabs, stageOf: stageOf, groupOf: groupOf, lobOf: lobOf, phaseOf: function (l) { var p = phaseOf(l); return p ? p[1] : '' } }
   evaluate(); render()
   // the other lab files load after this one: show the ticket again once they are all there
   window.addEventListener('DOMContentLoaded', function () { evaluate(); render() })
