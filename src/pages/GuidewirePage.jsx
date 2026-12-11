@@ -52,7 +52,7 @@ function GuidewireLab() {
           <div className="site-note small">
             <strong style={{ display: "block" }}>Labs and test users</strong>
             <span className="muted">
-              Over 140 lab tickets in the order of the policy life cycle: 1. policy, 2. billing, 3. claims, each grouped by line of business (PA, HO, CA, WC ...) from quote and issue to change, renewal and cancel; 4. automation with a real Selenium + Java + Cucumber framework (folder <code>automation/insurecore-selenium-cucumber</code>); 5. API. Open a group in the guide and start a ticket. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123).
+              200 lab tickets in the order of the policy life cycle: 1. policy, 2. billing, 3. claims, each grouped by line of business (PA, HO, CA, CP, GL, WC, umbrellas ...) from quote and issue to underwriting, change, renewal, non-renewal, cancellation, rescission and rewrite; 4. automation with a real Selenium + Java + Cucumber framework (folder <code>automation/insurecore-selenium-cucumber</code>); 5. API. Open a group in the guide and start a ticket. Users agent1, uw1, adj1, sup1, bill1, admin1 (password Test@123).
               When a step changes role, use Quick log in on the login page, Switch User at the top right, or the switch button in the step. The purple Test Lab button resets the
               data, moves the billing date and switches seeded defects on.
             </span>
